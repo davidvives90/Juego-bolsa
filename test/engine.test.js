@@ -57,8 +57,8 @@ test('suelo: tope 1000 configurable', () => {
   assert.equal(s.players[0].cash, 1000);
 });
 
-test('suelo: si no puede pagar, paga lo que tiene y pierde esas acciones', () => {
-  const s = mk();
+test('suelo (regla antigua): si no puede pagar, paga lo que tiene y pierde esas acciones', () => {
+  const s = mk({ floorRule: 'lose' });
   s.companies[0].price = 100;
   s.players[0].shares[0] = 10;
   s.players[0].shares[1] = 1;
@@ -67,6 +67,29 @@ test('suelo: si no puede pagar, paga lo que tiene y pierde esas acciones', () =>
   assert.equal(s.players[0].cash, 0);
   assert.equal(s.players[0].shares[0], 0);
   assert.equal(s.players[0].shares[1], 1);
+});
+
+test('suelo: venta forzosa de las acciones justas para cubrir la deuda', () => {
+  const s = mk();
+  s.companies[0].price = 100;
+  s.players[0].shares[0] = 10;
+  s.players[0].cash = 1000;
+  E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -500 }] });
+  // debe 10*500 = 5000; vende k = ceil(4000/600) = 7 a 100 -> se queda 3 y paga 1500
+  assert.equal(s.players[0].shares[0], 3);
+  assert.equal(s.players[0].cash, 1000 + 700 - 1500);
+});
+
+test('modo rondas termina tras la carta de fin de la última ronda', () => {
+  const s = E.createGame({ mode: 'rounds', roundLimit: 3 }, [{ name: 'A' }, { name: 'B' }, { name: 'C' }], 7, 0);
+  let n = 0, last;
+  while (s.phase !== 'ended') {
+    last = E.endTurn(s, 0);
+    if (last.needsChoice) last = E.resolveChoice(s, Bots.choosePicks(s, s.current), 0);
+    n++;
+  }
+  assert.equal(n, 9);
+  assert.ok(last.roundCard);
 });
 
 test('todas las cartas de tirada mueven al menos 3 acciones', () => {
@@ -105,12 +128,13 @@ test('partida completa con bots termina y es coherente', () => {
   }
 });
 
-test('modo tiempo termina al pasar el tiempo', () => {
+test('modo tiempo termina al cerrar la ronda en la que se acaba el tiempo', () => {
   const s = E.createGame({ mode: 'time', timeLimitMin: 1 }, [{ name: 'A' }, { name: 'B' }], 1, 0);
-  let r = E.endTurn(s, 1000);
-  if (r.needsChoice) r = E.resolveChoice(s, Bots.choosePicks(s, s.current), 1000);
+  const turn = (now) => { const r = E.endTurn(s, now); if (r.needsChoice) E.resolveChoice(s, Bots.choosePicks(s, s.current), now); };
+  turn(1000); turn(1000);
   assert.notEqual(s.phase, 'ended');
-  r = E.endTurn(s, 61000);
-  if (r.needsChoice) r = E.resolveChoice(s, Bots.choosePicks(s, s.current), 61000);
+  turn(61000);
+  assert.notEqual(s.phase, 'ended'); // falta el turno de B
+  turn(61000);
   assert.equal(s.phase, 'ended');
 });

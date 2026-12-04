@@ -13,8 +13,10 @@
   const DEFAULT_SETTINGS = {
     startCash: 3000,
     startPrice: 1000,
-    floorCap: 500,          // tope de pago por acción cuando una acción en el suelo tiene que bajar (500 o 1000)
-    mode: 'cards',          // 'cards' (número de cartas de tirada) o 'time' (minutos)
+    floorCap: 500,          // tope de pago por acción cuando una acción en el suelo tiene que bajar
+    floorRule: 'partial',   // 'partial': si no puede pagar, venta forzosa a 100 de las acciones justas; 'lose': pierde todas
+    mode: 'rounds',         // 'rounds' (número de rondas), 'time' (minutos, acaba al cerrar la ronda) o 'cards'
+    roundLimit: 10,
     cardLimit: 25,
     timeLimitMin: 60,
   };
@@ -168,12 +170,24 @@
             p.cash -= owed;
             events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: owed, lostShares: 0 });
             log(state, `${p.name} paga ${fmt(owed)} porque ${c.short} cae por debajo de 100`);
-          } else {
+          } else if (state.settings.floorRule === 'lose') {
             const paid = p.cash;
             p.cash = 0;
             p.shares[ci] = 0;
             events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: paid, owed, lostShares: q });
             log(state, `${p.name} no puede pagar ${fmt(owed)}: paga ${fmt(paid)} y pierde sus ${q} ${c.short}`);
+          } else {
+            // Venta forzosa: vende a 100 solo las acciones necesarias para cubrir la deuda
+            // (las acciones vendidas ya no pagan penalización).
+            const k = Math.min(q, Math.ceil((owed - p.cash) / (perShare + MIN_PRICE)));
+            const keep = q - k;
+            const debt = keep * perShare;
+            const cashAfter = p.cash + k * MIN_PRICE - debt;
+            const paid = p.cash + k * MIN_PRICE - Math.max(0, cashAfter);
+            p.cash = Math.max(0, cashAfter);
+            p.shares[ci] = keep;
+            events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: paid, owed, lostShares: k, forcedSale: true });
+            log(state, `${p.name} no puede pagar ${fmt(owed)}: vende a la fuerza ${k} ${c.short} a 100 y paga ${fmt(debt)}`);
           }
         }
       }
@@ -286,8 +300,13 @@
     }
     state.history.push(state.companies.map((c) => c.price));
 
-    const cardsDone = state.settings.mode === 'cards' && state.cardsDrawn >= state.settings.cardLimit;
-    if (cardsDone || isTimeUp(state, now)) {
+    const st = state.settings;
+    const roundClosed = !!result.roundCard;
+    const done =
+      (st.mode === 'cards' && state.cardsDrawn >= st.cardLimit) ||
+      (st.mode === 'rounds' && roundClosed && state.round > st.roundLimit) ||
+      (st.mode === 'time' && roundClosed && isTimeUp(state, now));
+    if (done) {
       state.phase = 'ended';
       result.ended = true;
       result.ranking = ranking(state);

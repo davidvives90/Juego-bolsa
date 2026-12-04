@@ -34,9 +34,11 @@
       { name: 'Bot Paco', type: 'normal' },
       { name: 'Bot Rita', type: 'facil' },
     ],
-    mode: 'cards', cardLimit: 25, timeLimitMin: 30, floorCap: 500, startCash: 3000,
+    mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorCap: 500, startCash: 3000,
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
+  if (cfg.mode === 'cards') cfg.mode = 'rounds';
+  let step = 1; // cantidad por pulsación: 1, 5, 10 o 'all'
   const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
 
   function renderSetup() {
@@ -66,16 +68,16 @@
         </div>
         <div class="panel">
           <h2>Duración</h2>
-          ${seg('mode', [['cards', 'Por cartas'], ['time', 'Por tiempo']], cfg.mode)}
-          ${cfg.mode === 'cards'
-            ? seg('cardLimit', [[10, '10'], [25, '25'], [50, '50'], [100, '100']], cfg.cardLimit)
+          ${seg('mode', [['rounds', 'Por rondas'], ['time', 'Por tiempo']], cfg.mode)}
+          ${cfg.mode === 'rounds'
+            ? seg('roundLimit', [[5, '5'], [10, '10'], [15, '15'], [20, '20']], cfg.roundLimit)
             : seg('timeLimitMin', [[15, '15 min'], [30, '30 min'], [60, '1 hora']], cfg.timeLimitMin)}
-          <div class="rules">${cfg.mode === 'cards' ? 'Número de cartas de tirada (una por turno de cada jugador).' : 'Al acabarse el tiempo, la partida termina tras la carta del turno en curso.'}</div>
+          <div class="rules">${cfg.mode === 'rounds' ? 'Una ronda = todos los jugadores juegan su turno y sale la carta de fin de ronda.' : 'Al acabarse el tiempo se termina la ronda en curso y acaba la partida.'}</div>
         </div>
         <div class="panel">
           <h2>Reglas</h2>
           <div class="field"><label>Tope de pago en el suelo (por acción)</label></div>
-          ${seg('floorCap', [[500, '500'], [1000, '1.000']], cfg.floorCap)}
+          ${seg('floorCap', [[200, '200'], [500, '500'], [1000, '1.000']], cfg.floorCap)}
           <div class="field"><label>Dinero inicial</label></div>
           ${seg('startCash', [[3000, '3.000'], [5000, '5.000'], [10000, '10.000']], cfg.startCash)}
         </div>
@@ -110,7 +112,7 @@
         <li>Hay 6 empresas. Cada acción vale entre <b>100</b> y <b>2.500</b> y todas empiezan en 1.000.</li>
         <li>En tu turno compras o vendes al precio del tablero y pulsas <b>Terminar turno</b>: se gira una carta que mueve las acciones.</li>
         <li>Cuando todos han jugado, sale una <b>carta de fin de ronda</b>: dividendos, lunes negro, Hacienda…</li>
-        <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño paga por acción lo que falta (con tope). Si no puede pagar, pierde esas acciones.</li>
+        <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño paga por acción lo que falta (con tope). Si no le llega el dinero, vende al banco a 100 solo las acciones justas para cubrir la deuda y se queda el resto.</li>
         <li><b>Techo:</b> lo que una acción suba por encima de 2.500 lo cobras por cada acción que tengas.</li>
         <li>Gana quien tenga más dinero sumando el valor de sus acciones.</li>
       </ul><button class="go" id="ok">Entendido</button></div>`, { center: true });
@@ -124,7 +126,7 @@
       level: p.type === 'human' ? undefined : p.type,
     }));
     G = E.createGame({
-      mode: cfg.mode, cardLimit: cfg.cardLimit, timeLimitMin: cfg.timeLimitMin,
+      mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
       floorCap: cfg.floorCap, startCash: cfg.startCash,
     }, players);
     lastHuman = null;
@@ -186,16 +188,17 @@
     if (!G) return;
     const p = G.players[G.current];
     const myTurn = G.phase === 'trade' && !p.isBot;
-    const progress = G.settings.mode === 'cards'
-      ? `Carta ${Math.min(G.cardsDrawn + 1, G.settings.cardLimit)}/${G.settings.cardLimit}`
-      : `<span id="clock">${clockText()}</span>`;
+    const progress = G.settings.mode === 'time'
+      ? `<span id="clock">${clockText()}</span>`
+      : G.settings.mode === 'rounds' ? `Ronda ${G.round}/${G.settings.roundLimit}`
+      : `Carta ${Math.min(G.cardsDrawn + 1, G.settings.cardLimit)}/${G.settings.cardLimit}`;
     const axis = [2500, 2000, 1500, 1000, 500, 100].map((v) => `<span style="bottom:${((v / 100 - 1) / 25) * 100 + 2}%">${v >= 1000 ? v / 1000 + 'k' : v}</span>`).join('');
     const trackH = Math.max(220, Math.min(340, Math.round(window.innerHeight * 0.38)));
     app.innerHTML = `
       <div class="game" style="--track-h:${trackH}px">
         <div class="topbar">
           <button id="menu" aria-label="Menú">☰</button>
-          <div><span class="who">${esc(p.name)}</span> · Ronda ${G.round}</div>
+          <div><span class="who">Juega: ${esc(p.name)}</span></div>
           <div>${progress}</div>
         </div>
         <div class="board">
@@ -206,35 +209,75 @@
             <div class="marker" id="mk${i}" style="background:${c.color};bottom:${((display[i] / 100 - 1) / 25) * 100}%"></div></div>`).join('')}
         </div>
         <div class="players">${G.players.map((pl) => `
-          <div class="chip ${pl.id === G.current ? 'turn' : ''}"><b>${pl.isBot ? '🤖 ' : ''}${esc(pl.name)}</b>
-          <span>${fmt(E.wealth(G, pl))} €</span></div>`).join('')}</div>
-        <div class="trade">${myTurn ? tradeHtml(p) : `<div class="waiting">${p.isBot ? `${esc(p.name)} está pensando…` : ''}</div>`}</div>
+          <button class="chip ${pl.id === G.current ? 'turn' : ''}" data-pl="${pl.id}"><b>${pl.isBot ? '🤖 ' : ''}${esc(pl.name)}</b>
+          <span>💶 ${fmt(pl.cash)}</span><span class="tot">Total ${fmt(E.wealth(G, pl))}</span></button>`).join('')}</div>
+        <div class="trade">${myTurn ? tradeHtml(p) : waitingHtml(p)}</div>
         ${myTurn ? '<div class="endbar"><button class="primary" id="endturn">Terminar turno y girar carta</button></div>' : ''}
       </div>`;
     document.getElementById('menu').onclick = showMenu;
+    app.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => showPortfolio(G.players[+b.dataset.pl])));
     if (myTurn) bindTrade(p);
   }
 
+  // Cartera de un jugador: acciones, cantidad, valor y dinero.
+  function portfolioHtml(pl) {
+    const held = G.companies.map((c, ci) => ({ c, q: pl.shares[ci] })).filter((x) => x.q > 0);
+    const stockValue = held.reduce((sum, x) => sum + x.q * x.c.price, 0);
+    return `<div class="summary">
+        <div><span>Dinero</span><b>${fmt(pl.cash)} €</b></div>
+        <div><span>Acciones</span><b>${fmt(stockValue)} €</b></div>
+        <div><span>Total</span><b>${fmt(pl.cash + stockValue)} €</b></div>
+      </div>
+      ${held.length ? held.map((x) => `<div class="hold"><i style="background:${x.c.color}"></i><span>${esc(x.c.name)}</span>
+        <span><b>${x.q}</b> × ${fmt(x.c.price)}</span><span>${fmt(x.q * x.c.price)} €</span></div>`).join('')
+        : '<div class="hold empty">Sin acciones</div>'}`;
+  }
+
+  function waitingHtml(p) {
+    // Mientras juega otro, se ve la cartera del jugador humano (o de todos si hay varios).
+    const humans = G.players.filter((pl) => !pl.isBot);
+    const viewers = humans.length === 1 ? humans : humans.filter((pl) => pl.id === lastHuman);
+    return `<div class="waiting">${p.isBot ? `${esc(p.name)} está pensando…` : ''}</div>` +
+      viewers.map((pl) => `<div class="pf"><h4>Tu cartera · ${esc(pl.name)}</h4>${portfolioHtml(pl)}</div>`).join('');
+  }
+
+  function showPortfolio(pl) {
+    openSheet(`<div class="card"><div class="kind">Cartera</div><h3>${pl.isBot ? '🤖 ' : ''}${esc(pl.name)}</h3>
+      <div class="pf light">${portfolioHtml(pl)}</div><button class="go" id="ok">Cerrar</button></div>`);
+    document.getElementById('ok').onclick = closeSheet;
+  }
+
   function tradeHtml(p) {
-    return `<div class="cashline"><span>Tu efectivo</span><b>${fmt(p.cash)} €</b></div>` +
-      G.companies.map((c, ci) => `
+    const stockValue = p.shares.reduce((sum, q, ci) => sum + q * G.companies[ci].price, 0);
+    const steps = [[1, '1'], [5, '5'], [10, '10'], [50, '50'], ['all', 'Todo']];
+    return `<div class="summary">
+        <div><span>Dinero</span><b>${fmt(p.cash)} €</b></div>
+        <div><span>Acciones</span><b>${fmt(stockValue)} €</b></div>
+        <div><span>Total</span><b>${fmt(p.cash + stockValue)} €</b></div>
+      </div>
+      <div class="stepbar"><span>Cantidad</span><div class="seg">${steps.map(([v, l]) => `<button data-step="${v}" class="${String(step) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
+      G.companies.map((c, ci) => {
+        const canBuy = E.maxBuy(G, p.id, ci);
+        const buyQ = step === 'all' ? canBuy : Math.min(step, canBuy);
+        const sellQ = step === 'all' ? p.shares[ci] : Math.min(step, p.shares[ci]);
+        return `
         <div class="row">
           <div class="dot" style="background:${c.color}"></div>
-          <div class="nm">${esc(c.name)}<small>${fmt(c.price)} € · valor ${fmt(p.shares[ci] * c.price)} €</small></div>
-          <div class="own"><b>${p.shares[ci]}</b></div>
+          <div class="nm">${esc(c.name)}<small>${fmt(c.price)} €/acción${p.shares[ci] ? ` · valor ${fmt(p.shares[ci] * c.price)} €` : ''}</small></div>
+          <div class="own"><b>${p.shares[ci]}</b><small>tienes</small></div>
           <div class="qty">
-            <button class="sellb" data-s="${ci}" ${p.shares[ci] ? '' : 'disabled'}>−</button>
-            <button class="buyb" data-b="${ci}" ${p.cash >= c.price ? '' : 'disabled'}>+</button>
+            <button class="sellb" data-s="${ci}" data-q="${sellQ}" ${sellQ ? '' : 'disabled'}>−${sellQ > 1 ? sellQ : ''}</button>
+            <button class="buyb" data-b="${ci}" data-q="${buyQ}" ${buyQ ? '' : 'disabled'}>+${buyQ > 1 ? buyQ : ''}</button>
           </div>
-          <div class="qty"><button class="maxb" data-m="${ci}" ${p.cash >= c.price ? '' : 'disabled'}>MÁX</button></div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
   }
 
   function bindTrade(p) {
     const act = (fn) => { try { fn(); save(); renderGame(); } catch (e) { toast(e.message); } };
-    app.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.b, 1))));
-    app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => act(() => E.sell(G, p.id, +b.dataset.s, 1))));
-    app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.m, E.maxBuy(G, p.id, +b.dataset.m)))));
+    app.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.b, +b.dataset.q))));
+    app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => act(() => E.sell(G, p.id, +b.dataset.s, +b.dataset.q))));
+    app.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => { step = b.dataset.step === 'all' ? 'all' : +b.dataset.step; renderGame(); }));
     document.getElementById('endturn').onclick = () => {
       if (humanTurnResolve) { const r = humanTurnResolve; humanTurnResolve = null; r(); }
     };
@@ -281,7 +324,9 @@
       if (ev.type === 'bonus') lines.push(`<li class="pos">${esc(pl)} recibe ${fmt(ev.amount)} €</li>`);
       if (ev.type === 'tax' && ev.amount > 0) lines.push(`<li class="neg">${esc(pl)} paga ${fmt(ev.amount)} € a Hacienda</li>`);
       if (ev.type === 'penalty') {
-        lines.push(ev.lostShares
+        lines.push(ev.forcedSale
+          ? `<li class="neg">${esc(pl)} no puede pagar ${fmt(ev.owed)} € (suelo de ${c}): vende a la fuerza ${ev.lostShares} acciones a 100 y se queda ${G.players[ev.pid].shares[ev.ci]}</li>`
+          : ev.lostShares
           ? `<li class="neg">${esc(pl)} no puede pagar ${fmt(ev.owed)} € (suelo de ${c}): paga ${fmt(ev.amount)} € y pierde ${ev.lostShares} acciones</li>`
           : `<li class="neg">${esc(pl)} paga ${fmt(ev.amount)} € (suelo de ${c})</li>`);
       }

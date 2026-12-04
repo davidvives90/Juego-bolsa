@@ -125,3 +125,26 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 .loglist { font-size: 13px; color: var(--muted); max-height: 50vh; overflow-y: auto; }
 .loglist div { padding: 3px 0; border-bottom: 1px solid var(--line); }
+
+/* ---------- v0.2: cartera y cantidades ---------- */
+.chip { text-align: left; color: var(--muted); font-size: 12px; }
+.chip span { display: block; }
+.chip .tot { font-size: 11px; opacity: .8; }
+.summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 2px 0 8px; }
+.summary div { background: var(--felt-2); border-radius: 10px; padding: 6px 8px; }
+.summary span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+.summary b { font-size: 16px; color: var(--gold); }
+.stepbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.stepbar > span { font-size: 12px; color: var(--muted); }
+.stepbar .seg { flex: 1; margin: 0; }
+.stepbar .seg button { padding: 6px 2px; font-size: 13px; }
+.row { grid-template-columns: 8px 1fr auto auto; }
+.row .own small { display: block; font-size: 10px; }
+.qty button { min-width: 44px; width: auto; padding: 0 8px; font-size: 16px; }
+.pf h4 { margin: 4px 4px 8px; font-size: 13px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.hold { display: grid; grid-template-columns: 8px 1fr auto auto; gap: 8px; align-items: center; background: var(--felt-2); border-radius: 8px; padding: 8px; margin-bottom: 4px; font-size: 14px; }
+.hold i { width: 8px; height: 22px; border-radius: 4px; }
+.hold.empty { display: block; color: var(--muted); text-align: center; }
+.pf.light .summary div, .pf.light .hold { background: rgba(0,0,0,.06); }
+.pf.light .summary b { color: var(--paper-ink); }
+.pf.light .summary span { color: #6b6250; }

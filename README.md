@@ -8,7 +8,7 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 **Última versión** (`ultima-version`) como `la-bolsa.apk`. Para instalarlo, ábrelo en el móvil
 y permite instalar apps de origen desconocido.
 
-## Reglas (versión 0.1)
+## Reglas (versión 0.2)
 
 - 6 empresas. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
 - Cada jugador empieza con 3.000 (se puede cambiar a 5.000 o 10.000).
@@ -17,12 +17,15 @@ y permite instalar apps de origen desconocido.
   Algunas cartas dejan elegir al jugador qué empresas suben o bajan.
 - Cuando todos han jugado, sale una **carta de fin de ronda**: dividendos, lunes negro, Hacienda, crisis de deuda…
 - **Suelo:** si una acción tendría que bajar de 100, se queda en 100 y cada dueño paga, por acción,
-  lo que falta, con un tope de 500 (o 1.000, se elige al empezar). Si no puede pagarlo todo, paga lo que tiene
-  y pierde sus acciones de esa empresa.
+  lo que falta, con un tope de 500 (o 200 / 1.000, se elige al empezar). Si no le llega el dinero, vende al banco
+  a 100 solo las acciones justas para cubrir la deuda y se queda el resto (venta forzosa).
 - **Techo:** si una acción tendría que pasar de 2.500, se queda en 2.500 y cada dueño cobra el exceso por acción
   (por ejemplo, ×2 estando en 2.500 paga 2.500 por acción).
 - Los precios resultantes de ×2, ÷2, etc. se redondean a la casilla de 100 más cercana.
-- La partida termina al girar N cartas de tirada (10, 25, 50 o 100) o al acabarse el tiempo (15, 30 o 60 minutos).
+- Se compran y venden tantas acciones como se quiera mientras haya dinero (botones de 1, 5, 10, 50 o todo).
+- La partida dura un número de rondas (5, 10, 15 o 20) o un tiempo (15, 30 o 60 minutos; al acabarse se cierra la ronda en curso).
+  Una ronda = cada jugador juega su turno y sale la carta de fin de ronda.
+- Cada jugador ve siempre su dinero, sus acciones y su total; tocando a un jugador se ve su cartera.
 - Gana quien tenga más dinero contando el valor de sus acciones al precio final.
 
 ## Estructura
