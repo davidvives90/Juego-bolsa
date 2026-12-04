@@ -1,0 +1,416 @@
+/* Interfaz del juego: configuración, tablero, compra/venta, cartas, turnos de bots y final. */
+(function () {
+  const E = window.BolsaEngine;
+  const Bots = window.BolsaBots;
+  const SAVE_KEY = 'bolsa.partida.v1';
+  const CFG_KEY = 'bolsa.config.v1';
+  const app = document.getElementById('app');
+  const sheet = document.getElementById('sheet');
+  const toastEl = document.getElementById('toast');
+
+  let G = null;               // estado de la partida
+  let display = null;         // precios mostrados en el tablero (para animar paso a paso)
+  let humanTurnResolve = null;
+  let timerId = null;
+  let lastHuman = null;
+
+  const fmt = E.fmt;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) { /* sin espacio */ } };
+
+  function toast(text, ms = 1600) {
+    toastEl.textContent = text;
+    toastEl.classList.remove('hidden');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => toastEl.classList.add('hidden'), ms);
+  }
+
+  // ======================= CONFIGURACIÓN =======================
+  const defaultCfg = () => ({
+    players: [
+      { name: 'Tú', type: 'human' },
+      { name: 'Bot Lola', type: 'normal' },
+      { name: 'Bot Paco', type: 'normal' },
+      { name: 'Bot Rita', type: 'facil' },
+    ],
+    mode: 'cards', cardLimit: 25, timeLimitMin: 30, floorCap: 500, startCash: 3000,
+  });
+  let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
+  const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
+
+  function renderSetup() {
+    stopTimer();
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { saved = null; }
+    const canResume = saved && saved.phase !== 'ended';
+    const seg = (name, opts, val) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    app.innerHTML = `
+      <div class="setup">
+        <h1 class="logo">La Bolsa</h1>
+        <p class="tagline">Compra, vende y aguanta el lunes negro.</p>
+        ${canResume ? `<button class="primary" id="resume">Continuar partida (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
+        <div class="panel">
+          <h2>Jugadores</h2>
+          <div id="plist">${cfg.players.map((p, i) => `
+            <div class="prow">
+              <input data-i="${i}" class="pname" value="${esc(p.name)}" maxlength="14">
+              <select data-i="${i}" class="ptype">
+                <option value="human" ${p.type === 'human' ? 'selected' : ''}>Humano</option>
+                <option value="facil" ${p.type === 'facil' ? 'selected' : ''}>Bot fácil</option>
+                <option value="normal" ${p.type === 'normal' ? 'selected' : ''}>Bot normal</option>
+              </select>
+              <button class="icon-btn pdel" data-i="${i}" ${cfg.players.length <= 2 ? 'disabled' : ''} aria-label="Quitar">✕</button>
+            </div>`).join('')}</div>
+          ${cfg.players.length < 6 ? '<button class="ghost" id="padd">+ Añadir jugador</button>' : ''}
+        </div>
+        <div class="panel">
+          <h2>Duración</h2>
+          ${seg('mode', [['cards', 'Por cartas'], ['time', 'Por tiempo']], cfg.mode)}
+          ${cfg.mode === 'cards'
+            ? seg('cardLimit', [[10, '10'], [25, '25'], [50, '50'], [100, '100']], cfg.cardLimit)
+            : seg('timeLimitMin', [[15, '15 min'], [30, '30 min'], [60, '1 hora']], cfg.timeLimitMin)}
+          <div class="rules">${cfg.mode === 'cards' ? 'Número de cartas de tirada (una por turno de cada jugador).' : 'Al acabarse el tiempo, la partida termina tras la carta del turno en curso.'}</div>
+        </div>
+        <div class="panel">
+          <h2>Reglas</h2>
+          <div class="field"><label>Tope de pago en el suelo (por acción)</label></div>
+          ${seg('floorCap', [[500, '500'], [1000, '1.000']], cfg.floorCap)}
+          <div class="field"><label>Dinero inicial</label></div>
+          ${seg('startCash', [[3000, '3.000'], [5000, '5.000'], [10000, '10.000']], cfg.startCash)}
+        </div>
+        <button class="primary" id="start">Empezar partida</button>
+        <button class="secondary" id="howto">Cómo se juega</button>
+      </div>`;
+
+    app.querySelectorAll('.pname').forEach((el) => el.addEventListener('input', () => { cfg.players[el.dataset.i].name = el.value; storeCfg(); }));
+    app.querySelectorAll('.ptype').forEach((el) => el.addEventListener('change', () => { cfg.players[el.dataset.i].type = el.value; storeCfg(); }));
+    app.querySelectorAll('.pdel').forEach((el) => el.addEventListener('click', () => { cfg.players.splice(+el.dataset.i, 1); storeCfg(); renderSetup(); }));
+    const padd = document.getElementById('padd');
+    if (padd) padd.onclick = () => {
+      const used = new Set(cfg.players.map((p) => p.name));
+      cfg.players.push({ name: botNames.find((n) => !used.has(n)) || 'Bot', type: 'normal' });
+      storeCfg(); renderSetup();
+    };
+    app.querySelectorAll('[data-seg]').forEach((segEl) => segEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      const key = segEl.dataset.seg;
+      cfg[key] = key === 'mode' ? b.dataset.v : +b.dataset.v;
+      storeCfg(); renderSetup();
+    })));
+    document.getElementById('start').onclick = startGame;
+    document.getElementById('howto').onclick = showHowTo;
+    const resume = document.getElementById('resume');
+    if (resume) resume.onclick = () => { G = saved; runGame(); };
+  }
+  function storeCfg() { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
+
+  function showHowTo() {
+    openSheet(`<div class="card"><div class="kind">Reglas</div><h3>Cómo se juega</h3>
+      <ul>
+        <li>Hay 6 empresas. Cada acción vale entre <b>100</b> y <b>2.500</b> y todas empiezan en 1.000.</li>
+        <li>En tu turno compras o vendes al precio del tablero y pulsas <b>Terminar turno</b>: se gira una carta que mueve las acciones.</li>
+        <li>Cuando todos han jugado, sale una <b>carta de fin de ronda</b>: dividendos, lunes negro, Hacienda…</li>
+        <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño paga por acción lo que falta (con tope). Si no puede pagar, pierde esas acciones.</li>
+        <li><b>Techo:</b> lo que una acción suba por encima de 2.500 lo cobras por cada acción que tengas.</li>
+        <li>Gana quien tenga más dinero sumando el valor de sus acciones.</li>
+      </ul><button class="go" id="ok">Entendido</button></div>`, { center: true });
+    document.getElementById('ok').onclick = closeSheet;
+  }
+
+  function startGame() {
+    const players = cfg.players.map((p, i) => ({
+      name: (p.name || '').trim() || `Jugador ${i + 1}`,
+      isBot: p.type !== 'human',
+      level: p.type === 'human' ? undefined : p.type,
+    }));
+    G = E.createGame({
+      mode: cfg.mode, cardLimit: cfg.cardLimit, timeLimitMin: cfg.timeLimitMin,
+      floorCap: cfg.floorCap, startCash: cfg.startCash,
+    }, players);
+    lastHuman = null;
+    save();
+    runGame();
+  }
+
+  // ======================= PARTIDA =======================
+  function humansCount() { return G.players.filter((p) => !p.isBot).length; }
+
+  async function runGame() {
+    display = G.companies.map((c) => c.price);
+    renderGame();
+    startTimer();
+    while (G.phase !== 'ended') {
+      const p = G.players[G.current];
+      let result;
+      if (G.phase === 'choose') {
+        // partida guardada a mitad de una elección
+        const picks = p.isBot ? Bots.choosePicks(G, G.current) : await askChoice(E.describeCard(G, 'turn', G.pending.idx));
+        result = E.resolveChoice(G, picks);
+      } else if (p.isBot) {
+        renderGame();
+        await sleep(500);
+        const ops = Bots.playTrades(G);
+        renderGame();
+        if (ops.length) toast(`${p.name}: ` + ops.map((o) => `${o.op === 'buy' ? 'compra' : 'vende'} ${o.qty} ${G.companies[o.ci].short}`).join(', '), 2000);
+        else toast(`${p.name} no opera`, 1200);
+        await sleep(ops.length ? 1300 : 800);
+        result = E.endTurn(G);
+        if (result.needsChoice) result = E.resolveChoice(G, Bots.choosePicks(G, result.chooser));
+      } else {
+        if (humansCount() > 1 && lastHuman !== p.id) await passDevice(p);
+        lastHuman = p.id;
+        renderGame();
+        await new Promise((r) => (humanTurnResolve = r));
+        result = E.endTurn(G);
+        if (result.needsChoice) {
+          const picks = await askChoice(result.card);
+          result = E.resolveChoice(G, picks);
+        }
+      }
+      save();
+      await showResult(result, p);
+    }
+    save();
+    renderFinal();
+  }
+
+  function passDevice(p) {
+    return new Promise((resolve) => {
+      openSheet(`<div class="card"><div class="kind">Cambio de jugador</div><h3>Turno de ${esc(p.name)}</h3>
+        <p>Pásale el móvil a ${esc(p.name)}.</p><button class="go" id="ok">Soy ${esc(p.name)}, empezar</button></div>`, { center: true });
+      document.getElementById('ok').onclick = () => { closeSheet(); resolve(); };
+    });
+  }
+
+  function renderGame() {
+    if (!G) return;
+    const p = G.players[G.current];
+    const myTurn = G.phase === 'trade' && !p.isBot;
+    const progress = G.settings.mode === 'cards'
+      ? `Carta ${Math.min(G.cardsDrawn + 1, G.settings.cardLimit)}/${G.settings.cardLimit}`
+      : `<span id="clock">${clockText()}</span>`;
+    const axis = [2500, 2000, 1500, 1000, 500, 100].map((v) => `<span style="bottom:${((v / 100 - 1) / 25) * 100 + 2}%">${v >= 1000 ? v / 1000 + 'k' : v}</span>`).join('');
+    const trackH = Math.max(220, Math.min(340, Math.round(window.innerHeight * 0.38)));
+    app.innerHTML = `
+      <div class="game" style="--track-h:${trackH}px">
+        <div class="topbar">
+          <button id="menu" aria-label="Menú">☰</button>
+          <div><span class="who">${esc(p.name)}</span> · Ronda ${G.round}</div>
+          <div>${progress}</div>
+        </div>
+        <div class="board">
+          <div></div>
+          ${G.companies.map((c, i) => `<div class="head" style="background:${c.color}">${c.short}<small id="pr${i}">${fmt(display[i])}</small></div>`).join('')}
+          <div class="axis">${axis}</div>
+          ${G.companies.map((c, i) => `<div class="track" id="tr${i}"><div class="mid"></div>
+            <div class="marker" id="mk${i}" style="background:${c.color};bottom:${((display[i] / 100 - 1) / 25) * 100}%"></div></div>`).join('')}
+        </div>
+        <div class="players">${G.players.map((pl) => `
+          <div class="chip ${pl.id === G.current ? 'turn' : ''}"><b>${pl.isBot ? '🤖 ' : ''}${esc(pl.name)}</b>
+          <span>${fmt(E.wealth(G, pl))} €</span></div>`).join('')}</div>
+        <div class="trade">${myTurn ? tradeHtml(p) : `<div class="waiting">${p.isBot ? `${esc(p.name)} está pensando…` : ''}</div>`}</div>
+        ${myTurn ? '<div class="endbar"><button class="primary" id="endturn">Terminar turno y girar carta</button></div>' : ''}
+      </div>`;
+    document.getElementById('menu').onclick = showMenu;
+    if (myTurn) bindTrade(p);
+  }
+
+  function tradeHtml(p) {
+    return `<div class="cashline"><span>Tu efectivo</span><b>${fmt(p.cash)} €</b></div>` +
+      G.companies.map((c, ci) => `
+        <div class="row">
+          <div class="dot" style="background:${c.color}"></div>
+          <div class="nm">${esc(c.name)}<small>${fmt(c.price)} € · valor ${fmt(p.shares[ci] * c.price)} €</small></div>
+          <div class="own"><b>${p.shares[ci]}</b></div>
+          <div class="qty">
+            <button class="sellb" data-s="${ci}" ${p.shares[ci] ? '' : 'disabled'}>−</button>
+            <button class="buyb" data-b="${ci}" ${p.cash >= c.price ? '' : 'disabled'}>+</button>
+          </div>
+          <div class="qty"><button class="maxb" data-m="${ci}" ${p.cash >= c.price ? '' : 'disabled'}>MÁX</button></div>
+        </div>`).join('');
+  }
+
+  function bindTrade(p) {
+    const act = (fn) => { try { fn(); save(); renderGame(); } catch (e) { toast(e.message); } };
+    app.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.b, 1))));
+    app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => act(() => E.sell(G, p.id, +b.dataset.s, 1))));
+    app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.m, E.maxBuy(G, p.id, +b.dataset.m)))));
+    document.getElementById('endturn').onclick = () => {
+      if (humanTurnResolve) { const r = humanTurnResolve; humanTurnResolve = null; r(); }
+    };
+  }
+
+  // Anima el tablero hacia los precios indicados.
+  function animateTo(prices) {
+    prices.forEach((price, i) => {
+      const prev = display[i];
+      display[i] = price;
+      const mk = document.getElementById('mk' + i);
+      const pr = document.getElementById('pr' + i);
+      if (!mk) return;
+      mk.style.bottom = ((price / 100 - 1) / 25) * 100 + '%';
+      pr.textContent = fmt(price);
+      if (price !== prev) {
+        mk.classList.remove('flash-up', 'flash-down');
+        void mk.offsetWidth;
+        mk.classList.add(price > prev ? 'flash-up' : 'flash-down');
+        const d = document.createElement('div');
+        d.className = 'delta';
+        d.style.bottom = ((price / 100 - 1) / 25) * 100 + 6 + '%';
+        d.style.color = price > prev ? 'var(--up)' : 'var(--down)';
+        d.textContent = (price > prev ? '+' : '−') + fmt(Math.abs(price - prev));
+        document.getElementById('tr' + i).appendChild(d);
+        setTimeout(() => d.remove(), 1700);
+      }
+    });
+  }
+
+  function pricesAfter(events, base) {
+    const out = base.slice();
+    for (const ev of events) if (ev.type === 'move') out[ev.ci] = ev.to;
+    return out;
+  }
+
+  function eventLines(events) {
+    const lines = [];
+    for (const ev of events) {
+      const pl = ev.pid !== undefined ? G.players[ev.pid].name : '';
+      const c = ev.ci !== undefined ? G.companies[ev.ci].short : '';
+      if (ev.type === 'payout') lines.push(`<li class="pos">${esc(pl)} cobra ${fmt(ev.amount)} € (techo de ${c})</li>`);
+      if (ev.type === 'dividend') lines.push(`<li class="pos">${esc(pl)} cobra ${fmt(ev.amount)} € de dividendos de ${c}</li>`);
+      if (ev.type === 'bonus') lines.push(`<li class="pos">${esc(pl)} recibe ${fmt(ev.amount)} €</li>`);
+      if (ev.type === 'tax' && ev.amount > 0) lines.push(`<li class="neg">${esc(pl)} paga ${fmt(ev.amount)} € a Hacienda</li>`);
+      if (ev.type === 'penalty') {
+        lines.push(ev.lostShares
+          ? `<li class="neg">${esc(pl)} no puede pagar ${fmt(ev.owed)} € (suelo de ${c}): paga ${fmt(ev.amount)} € y pierde ${ev.lostShares} acciones</li>`
+          : `<li class="neg">${esc(pl)} paga ${fmt(ev.amount)} € (suelo de ${c})</li>`);
+      }
+    }
+    return lines.join('');
+  }
+
+  async function showResult(r, player) {
+    const humanWatching = humansCount() > 0;
+    const auto = player.isBot;
+    // 1) carta de tirada
+    await showCard({
+      kind: `Carta de ${esc(player.name)}`, card: r.turnCard, lines: eventLines(r.turnEvents), round: false, auto,
+      onShow: () => animateTo(pricesAfter(r.turnEvents, display)),
+    });
+    // 2) carta de fin de ronda
+    if (r.roundCard) {
+      await showCard({
+        kind: `Fin de la ronda ${G.round - 1}`, card: r.roundCard, lines: eventLines(r.roundEvents), round: true, auto: auto && !humanWatching ? true : false,
+        onShow: () => animateTo(G.companies.map((c) => c.price)),
+      });
+    }
+    display = G.companies.map((c) => c.price);
+    if (G.phase !== 'ended') renderGame();
+  }
+
+  function showCard({ kind, card, lines, round, auto, onShow }) {
+    return new Promise((resolve) => {
+      openSheet(`<div class="card ${round ? 'round' : ''}">
+        <div class="kind">${kind}</div>
+        <h3>${esc(card.title)}</h3>
+        <p>${esc(card.text)}</p>
+        ${lines ? `<ul>${lines}</ul>` : ''}
+        <button class="go" id="ok">Continuar</button>
+        ${auto ? '<div class="auto">Sigue solo en unos segundos</div>' : ''}
+      </div>`);
+      setTimeout(onShow, 250);
+      let done = false;
+      const finish = () => { if (done) return; done = true; closeSheet(); resolve(); };
+      document.getElementById('ok').onclick = finish;
+      if (auto) setTimeout(finish, 3200);
+    });
+  }
+
+  function askChoice(card) {
+    return new Promise((resolve) => {
+      const picks = {};
+      const draw = () => {
+        const used = new Set(Object.values(picks));
+        const complete = card.choices.every((c) => picks[c.key] !== undefined);
+        openSheet(`<div class="card">
+          <div class="kind">Carta con elección</div>
+          <h3>${esc(card.title)}</h3>
+          <p>${esc(card.text)}</p>
+          ${card.choices.map((c) => `<div class="picklabel">${esc(c.label)}</div>
+            <div class="pickgrid">${G.companies.map((co, ci) => `<button data-k="${c.key}" data-ci="${ci}" style="background:${co.color}"
+              class="${picks[c.key] === ci ? 'on' : ''}" ${used.has(ci) && picks[c.key] !== ci ? 'disabled' : ''}>${co.short}<br><small>${fmt(co.price)}</small></button>`).join('')}</div>`).join('')}
+          <button class="go" id="ok" ${complete ? '' : 'disabled style="opacity:.4"'}>Aplicar carta</button>
+        </div>`);
+        sheet.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { picks[b.dataset.k] = +b.dataset.ci; draw(); }));
+        document.getElementById('ok').onclick = () => { if (complete) { closeSheet(); resolve(picks); } };
+      };
+      draw();
+    });
+  }
+
+  function showMenu() {
+    openSheet(`<div class="card"><div class="kind">Menú</div><h3>Partida en pausa</h3>
+      <button class="go" id="m-rules" style="margin-bottom:8px">Cómo se juega</button>
+      <button class="go" id="m-log" style="margin-bottom:8px">Ver historial</button>
+      <button class="go" id="m-exit" style="margin-bottom:8px;background:#7a2a2d">Salir al menú (se guarda)</button>
+      <button class="go" id="m-close">Volver</button></div>`);
+    document.getElementById('m-close').onclick = closeSheet;
+    document.getElementById('m-rules').onclick = showHowTo;
+    document.getElementById('m-log').onclick = () => {
+      openSheet(`<div class="card"><div class="kind">Historial</div><h3>Últimos movimientos</h3>
+        <div class="loglist" style="color:#555">${G.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+        <button class="go" id="ok">Cerrar</button></div>`);
+      document.getElementById('ok').onclick = closeSheet;
+    };
+    document.getElementById('m-exit').onclick = () => { closeSheet(); save(); location.reload(); };
+  }
+
+  // ======================= RELOJ =======================
+  function clockText() {
+    if (!G || !G.endsAt) return '';
+    const ms = Math.max(0, G.endsAt - Date.now());
+    const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000);
+    return ms === 0 ? 'Última carta' : `${m}:${String(s).padStart(2, '0')}`;
+  }
+  function startTimer() {
+    stopTimer();
+    if (G.settings.mode !== 'time') return;
+    timerId = setInterval(() => { const el = document.getElementById('clock'); if (el) el.textContent = clockText(); }, 1000);
+  }
+  function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
+
+  // ======================= FINAL =======================
+  function renderFinal() {
+    stopTimer();
+    const rk = E.ranking(G);
+    const hist = [G.companies.map(() => G.settings.startPrice), ...G.history];
+    const W = 320, H = 200, n = Math.max(1, hist.length - 1);
+    const x = (i) => (i / n) * (W - 20) + 10;
+    const y = (v) => H - 10 - ((v - 100) / 2400) * (H - 20);
+    const paths = G.companies.map((c, ci) => `<polyline fill="none" stroke="${c.color}" stroke-width="2" points="${hist.map((h, i) => `${x(i)},${y(h[ci])}`).join(' ')}"/>`).join('');
+    app.innerHTML = `<div class="final">
+      <h1 class="logo">Fin de la partida</h1>
+      <p class="tagline">${G.round - 1} rondas · ${G.cardsDrawn} cartas</p>
+      ${rk.map((r, i) => `<div class="rank ${i === 0 ? 'first' : ''}"><span>${i + 1}. ${esc(r.name)}</span><span>${fmt(r.wealth)} €</span></div>`).join('')}
+      <h2 style="font-size:14px;color:var(--muted);margin:20px 0 8px">Evolución de las acciones</h2>
+      <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <line x1="10" x2="${W - 10}" y1="${y(1000)}" y2="${y(1000)}" stroke="rgba(232,183,74,.4)" stroke-dasharray="4 4"/>${paths}</svg>
+      <div class="legend">${G.companies.map((c) => `<span><i style="background:${c.color}"></i>${c.short} ${fmt(c.price)}</span>`).join('')}</div>
+      <button class="primary" id="again">Jugar otra vez</button>
+      <button class="secondary" id="home">Menú principal</button>
+    </div>`;
+    document.getElementById('again').onclick = startGame;
+    document.getElementById('home').onclick = () => { localStorage.removeItem(SAVE_KEY); renderSetup(); };
+  }
+
+  // ======================= HOJA =======================
+  function openSheet(html, opts = {}) {
+    sheet.innerHTML = html;
+    sheet.classList.toggle('center', !!opts.center);
+    sheet.classList.remove('hidden');
+  }
+  function closeSheet() { sheet.classList.add('hidden'); sheet.innerHTML = ''; }
+
+  window.addEventListener('resize', () => { if (G && G.phase !== 'ended' && app.querySelector('.game')) renderGame(); });
+  renderSetup();
+})();

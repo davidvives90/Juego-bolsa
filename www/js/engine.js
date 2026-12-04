@@ -1,0 +1,345 @@
+/* Motor del juego de bolsa. Sin dependencias del navegador: sirve igual en la app,
+ * en los tests de Node y, más adelante, en un servidor para el modo online.
+ * Todo el estado es JSON serializable (se puede guardar y enviar por red).
+ */
+(function (root) {
+  const Cards = typeof module !== 'undefined' && module.exports ? require('./cards.js') : root.BolsaCards;
+
+  const MIN_PRICE = 100;
+  const MAX_PRICE = 2500;
+  const STEP = 100;
+  const CELLS = 25;
+
+  const DEFAULT_SETTINGS = {
+    startCash: 3000,
+    startPrice: 1000,
+    floorCap: 500,          // tope de pago por acción cuando una acción en el suelo tiene que bajar (500 o 1000)
+    mode: 'cards',          // 'cards' (número de cartas de tirada) o 'time' (minutos)
+    cardLimit: 25,
+    timeLimitMin: 60,
+  };
+
+  // --- RNG con semilla (mulberry32) para partidas reproducibles ---
+  function nextRandom(state) {
+    let t = (state.rng = (state.rng + 0x6d2b79f5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  function shuffled(state, n) {
+    const arr = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(nextRandom(state) * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function createGame(settings, players, seed, now) {
+    const s = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    const state = {
+      version: 1,
+      settings: s,
+      rng: (seed === undefined ? Math.floor(Math.random() * 2 ** 32) : seed) >>> 0,
+      companies: Cards.COMPANIES.map((c) => ({ ...c, price: s.startPrice })),
+      players: players.map((p, i) => ({
+        id: i,
+        name: p.name,
+        isBot: !!p.isBot,
+        level: p.level || 'normal',
+        cash: s.startCash,
+        shares: Cards.COMPANIES.map(() => 0),
+      })),
+      current: 0,
+      round: 1,
+      cardsDrawn: 0,
+      turnDeck: [],
+      roundDeck: [],
+      phase: 'trade', // 'trade' | 'choose' | 'ended'
+      pending: null,
+      startedAt: now ?? Date.now(),
+      endsAt: s.mode === 'time' ? (now ?? Date.now()) + s.timeLimitMin * 60000 : null,
+      history: [],
+      log: [],
+    };
+    state.turnDeck = shuffled(state, Cards.TURN_CARDS.length);
+    state.roundDeck = shuffled(state, Cards.ROUND_CARDS.length);
+    return state;
+  }
+
+  // --- Utilidades ---
+  const fmt = (n) => Math.round(n).toLocaleString('es-ES');
+  const cellOf = (price) => Math.round(price / STEP); // 1..25
+  function wealth(state, p) {
+    return p.cash + p.shares.reduce((sum, q, ci) => sum + q * state.companies[ci].price, 0);
+  }
+  function ranking(state) {
+    return state.players
+      .map((p) => ({ id: p.id, name: p.name, cash: p.cash, wealth: wealth(state, p) }))
+      .sort((a, b) => b.wealth - a.wealth);
+  }
+
+  // --- Compra / venta ---
+  function maxBuy(state, pid, ci) {
+    return Math.floor(state.players[pid].cash / state.companies[ci].price);
+  }
+  function buy(state, pid, ci, qty) {
+    if (state.phase !== 'trade' || pid !== state.current) throw new Error('No es tu turno');
+    qty = Math.floor(qty);
+    if (qty <= 0) return;
+    const p = state.players[pid];
+    const cost = qty * state.companies[ci].price;
+    if (cost > p.cash) throw new Error('No tienes suficiente dinero');
+    p.cash -= cost;
+    p.shares[ci] += qty;
+    log(state, `${p.name} compra ${qty} ${state.companies[ci].short} a ${fmt(state.companies[ci].price)}`);
+  }
+  function sell(state, pid, ci, qty) {
+    if (state.phase !== 'trade' || pid !== state.current) throw new Error('No es tu turno');
+    qty = Math.floor(qty);
+    if (qty <= 0) return;
+    const p = state.players[pid];
+    if (qty > p.shares[ci]) throw new Error('No tienes tantas acciones');
+    p.shares[ci] -= qty;
+    p.cash += qty * state.companies[ci].price;
+    log(state, `${p.name} vende ${qty} ${state.companies[ci].short} a ${fmt(state.companies[ci].price)}`);
+  }
+
+  function log(state, text) {
+    state.log.push(text);
+    if (state.log.length > 200) state.log.shift();
+  }
+
+  // --- Resolución de objetivos de un efecto ---
+  function resolveTargets(state, target, picks) {
+    const n = state.companies.length;
+    const all = Array.from({ length: n }, (_, i) => i);
+    const byPrice = all.slice().sort((a, b) => state.companies[a].price - state.companies[b].price || a - b);
+    if (typeof target === 'number') return [target];
+    if (target && typeof target === 'object' && target.choose) {
+      const ci = picks && picks[target.choose];
+      if (ci === undefined || ci === null) throw new Error('Falta elegir empresa para ' + target.choose);
+      return [ci];
+    }
+    switch (target) {
+      case 'all': return all;
+      case 'highest': {
+        const max = Math.max(...all.map((i) => state.companies[i].price));
+        return [all.find((i) => state.companies[i].price === max)];
+      }
+      case 'lowest': {
+        const min = Math.min(...all.map((i) => state.companies[i].price));
+        return [all.find((i) => state.companies[i].price === min)];
+      }
+      case 'top3': return byPrice.slice(-3);
+      case 'bottom3': return byPrice.slice(0, 3);
+      case 'atFloor': return all.filter((i) => state.companies[i].price <= MIN_PRICE);
+      case 'atCeil': return all.filter((i) => state.companies[i].price >= MAX_PRICE);
+      default: return [];
+    }
+  }
+
+  // Mueve una acción a un precio "bruto" y aplica las reglas de suelo y techo.
+  function movePrice(state, ci, raw, events) {
+    const c = state.companies[ci];
+    const from = c.price;
+    raw = Math.round(raw / STEP) * STEP;
+    let to = raw;
+    if (raw > MAX_PRICE) {
+      to = MAX_PRICE;
+      const excess = raw - MAX_PRICE;
+      for (const p of state.players) {
+        if (p.shares[ci] > 0) {
+          const amount = excess * p.shares[ci];
+          p.cash += amount;
+          events.push({ type: 'payout', pid: p.id, ci, perShare: excess, amount });
+          log(state, `${p.name} cobra ${fmt(amount)} por el exceso de ${c.short} sobre 2.500`);
+        }
+      }
+    } else if (raw < MIN_PRICE) {
+      to = MIN_PRICE;
+      const perShare = Math.min(MIN_PRICE - raw, state.settings.floorCap);
+      for (const p of state.players) {
+        const q = p.shares[ci];
+        if (q > 0) {
+          const owed = perShare * q;
+          if (p.cash >= owed) {
+            p.cash -= owed;
+            events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: owed, lostShares: 0 });
+            log(state, `${p.name} paga ${fmt(owed)} porque ${c.short} cae por debajo de 100`);
+          } else {
+            const paid = p.cash;
+            p.cash = 0;
+            p.shares[ci] = 0;
+            events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: paid, owed, lostShares: q });
+            log(state, `${p.name} no puede pagar ${fmt(owed)}: paga ${fmt(paid)} y pierde sus ${q} ${c.short}`);
+          }
+        }
+      }
+    }
+    c.price = to;
+    events.push({ type: 'move', ci, from, to, raw });
+  }
+
+  function applyEffects(state, card, picks) {
+    const events = [];
+    for (const e of card.effects) {
+      if (e.op === 'tax') {
+        for (const p of state.players) {
+          const amount = Math.floor((p.cash * e.value) / 100 / 10) * 10;
+          p.cash -= amount;
+          events.push({ type: 'tax', pid: p.id, amount });
+        }
+        continue;
+      }
+      if (e.op === 'bonus') {
+        for (const p of state.players) {
+          p.cash += e.value;
+          events.push({ type: 'bonus', pid: p.id, amount: e.value });
+        }
+        continue;
+      }
+      const targets = resolveTargets(state, e.target, picks);
+      for (const ci of targets) {
+        const price = state.companies[ci].price;
+        switch (e.op) {
+          case 'add': movePrice(state, ci, price + e.value, events); break;
+          case 'mul': movePrice(state, ci, price * e.value, events); break;
+          case 'div': movePrice(state, ci, price / e.value, events); break;
+          case 'set': movePrice(state, ci, e.value, events); break;
+          case 'toward': {
+            const target = state.settings.startPrice;
+            const raw = price > target ? Math.max(target, price - e.value) : Math.min(target, price + e.value);
+            movePrice(state, ci, raw, events);
+            break;
+          }
+          case 'dividend':
+          case 'dividendPct': {
+            const perShare = e.op === 'dividend' ? e.value : Math.round((price * e.value) / 100);
+            for (const p of state.players) {
+              if (p.shares[ci] > 0) {
+                const amount = perShare * p.shares[ci];
+                p.cash += amount;
+                events.push({ type: 'dividend', pid: p.id, ci, perShare, amount });
+              }
+            }
+            break;
+          }
+          default: throw new Error('Efecto desconocido ' + e.op);
+        }
+      }
+    }
+    return events;
+  }
+
+  function drawFrom(state, deckName, cards) {
+    if (state[deckName].length === 0) state[deckName] = shuffled(state, cards.length);
+    return state[deckName].shift();
+  }
+
+  function isTimeUp(state, now) {
+    return state.settings.mode === 'time' && state.endsAt !== null && (now ?? Date.now()) >= state.endsAt;
+  }
+
+  /* El jugador actual termina su turno: se gira una carta de tirada.
+   * Si la carta requiere elegir empresas, la fase pasa a 'choose' y hay que llamar a resolveChoice.
+   * Devuelve un resultado con las cartas y eventos (o {needsChoice:true}). */
+  function endTurn(state, now) {
+    if (state.phase !== 'trade') throw new Error('No se puede terminar el turno ahora');
+    const idx = drawFrom(state, 'turnDeck', Cards.TURN_CARDS);
+    state.cardsDrawn += 1;
+    state.pending = { deck: 'turn', idx, chooser: state.current };
+    const card = Cards.TURN_CARDS[idx];
+    if (card.choices && card.choices.length) {
+      state.phase = 'choose';
+      return { needsChoice: true, card: describeCard(state, 'turn', idx), chooser: state.current };
+    }
+    return finishTurn(state, null, now);
+  }
+
+  function resolveChoice(state, picks, now) {
+    if (state.phase !== 'choose') throw new Error('No hay ninguna elección pendiente');
+    const card = Cards.TURN_CARDS[state.pending.idx];
+    const chosen = card.choices.map((c) => picks[c.key]);
+    if (chosen.some((v) => v === undefined || v < 0 || v >= state.companies.length)) throw new Error('Elección incompleta');
+    if (new Set(chosen).size !== chosen.length) throw new Error('Las empresas elegidas deben ser distintas');
+    return finishTurn(state, picks, now);
+  }
+
+  function finishTurn(state, picks, now) {
+    const { idx } = state.pending;
+    const turnCard = describeCard(state, 'turn', idx, picks);
+    const turnEvents = applyEffects(state, Cards.TURN_CARDS[idx], picks);
+    log(state, `Carta: ${turnCard.title}`);
+    state.pending = null;
+    const result = { turnCard, turnEvents, player: state.current };
+
+    state.current = (state.current + 1) % state.players.length;
+    if (state.current === 0) {
+      // Fin de ronda: carta especial
+      const ridx = drawFrom(state, 'roundDeck', Cards.ROUND_CARDS);
+      result.roundCard = describeCard(state, 'round', ridx);
+      result.roundEvents = applyEffects(state, Cards.ROUND_CARDS[ridx], null);
+      log(state, `Fin de ronda ${state.round}: ${result.roundCard.title}`);
+      state.round += 1;
+    }
+    state.history.push(state.companies.map((c) => c.price));
+
+    const cardsDone = state.settings.mode === 'cards' && state.cardsDrawn >= state.settings.cardLimit;
+    if (cardsDone || isTimeUp(state, now)) {
+      state.phase = 'ended';
+      result.ended = true;
+      result.ranking = ranking(state);
+    } else {
+      state.phase = 'trade';
+    }
+    return result;
+  }
+
+  // --- Texto legible de una carta ---
+  function targetLabel(state, target, picks) {
+    const name = (i) => state.companies[i].short;
+    if (typeof target === 'number') return name(target);
+    if (target && target.choose) {
+      return picks && picks[target.choose] !== undefined ? name(picks[target.choose]) : 'una a tu elección';
+    }
+    return {
+      all: 'todas', highest: 'la más cara', lowest: 'la más barata', top3: 'las 3 más caras',
+      bottom3: 'las 3 más baratas', atFloor: 'las que están en 100', atCeil: 'las que están en 2.500',
+    }[target] || '?';
+  }
+  function effectText(state, e, picks) {
+    const t = targetLabel(state, e.target, picks);
+    switch (e.op) {
+      case 'add': return `${t} ${e.value > 0 ? 'sube' : 'baja'} ${fmt(Math.abs(e.value))}`;
+      case 'mul': return `${t} ×${String(e.value).replace('.', ',')}`;
+      case 'div': return `${t} ÷${e.value}`;
+      case 'set': return `${t} vuelve a ${fmt(e.value)}`;
+      case 'toward': return `${t} se acercan ${fmt(e.value)} a 1.000`;
+      case 'dividend': return `${t} paga ${fmt(e.value)} por acción`;
+      case 'dividendPct': return `${t} paga el ${e.value} % de su precio por acción`;
+      case 'tax': return `cada jugador paga el ${e.value} % de su efectivo`;
+      case 'bonus': return `cada jugador recibe ${fmt(e.value)}`;
+      default: return '';
+    }
+  }
+  function describeCard(state, deck, idx, picks) {
+    const card = (deck === 'turn' ? Cards.TURN_CARDS : Cards.ROUND_CARDS)[idx];
+    const lines = card.effects.map((e) => effectText(state, e, picks));
+    return {
+      deck, idx, title: card.title,
+      text: card.text || lines.map((l) => l.charAt(0).toUpperCase() + l.slice(1)).join('. ') + '.',
+      lines,
+      choices: card.choices || null,
+    };
+  }
+
+  const api = {
+    MIN_PRICE, MAX_PRICE, STEP, CELLS, DEFAULT_SETTINGS,
+    createGame, buy, sell, maxBuy, endTurn, resolveChoice, wealth, ranking, cellOf,
+    applyEffects, describeCard, isTimeUp, fmt, nextRandom, Cards,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.BolsaEngine = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

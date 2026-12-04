@@ -1,0 +1,43 @@
+# La Bolsa
+
+Juego de mesa de bolsa para Android, con bots y varios jugadores en el mismo móvil.
+
+## Descargar el APK
+
+Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la release
+**Última versión** (`ultima-version`) como `la-bolsa.apk`. Para instalarlo, ábrelo en el móvil
+y permite instalar apps de origen desconocido.
+
+## Reglas (versión 0.1)
+
+- 6 empresas. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
+- Cada jugador empieza con 3.000 (se puede cambiar a 5.000 o 10.000).
+- En su turno, el jugador compra o vende acciones al precio del tablero y termina el turno:
+  se gira una **carta de tirada**, que mueve entre 3 y las 6 acciones (sube, baja, ×2, ÷2, ×1,5, vuelve a 1.000…).
+  Algunas cartas dejan elegir al jugador qué empresas suben o bajan.
+- Cuando todos han jugado, sale una **carta de fin de ronda**: dividendos, lunes negro, Hacienda, crisis de deuda…
+- **Suelo:** si una acción tendría que bajar de 100, se queda en 100 y cada dueño paga, por acción,
+  lo que falta, con un tope de 500 (o 1.000, se elige al empezar). Si no puede pagarlo todo, paga lo que tiene
+  y pierde sus acciones de esa empresa.
+- **Techo:** si una acción tendría que pasar de 2.500, se queda en 2.500 y cada dueño cobra el exceso por acción
+  (por ejemplo, ×2 estando en 2.500 paga 2.500 por acción).
+- Los precios resultantes de ×2, ÷2, etc. se redondean a la casilla de 100 más cercana.
+- La partida termina al girar N cartas de tirada (10, 25, 50 o 100) o al acabarse el tiempo (15, 30 o 60 minutos).
+- Gana quien tenga más dinero contando el valor de sus acciones al precio final.
+
+## Estructura
+
+- `www/js/engine.js`: motor del juego, sin dependencias del navegador (servirá también para el modo online).
+- `www/js/cards.js`: mazos de cartas (42 de tirada y 14 de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
+- `www/js/bots.js`: bots *fácil* (al azar) y *normal* (calcula lo que espera ganar con las cartas posibles).
+- `www/js/ui.js`, `www/css/style.css`: interfaz.
+- `android/`: proyecto Android generado con Capacitor.
+
+## Desarrollo
+
+```bash
+npm ci
+npm test                 # tests del motor
+open www/index.html      # se puede jugar en el navegador
+npx cap sync android     # copiar la web al proyecto Android (requiere Node 24)
+```
