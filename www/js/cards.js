@@ -66,6 +66,39 @@
     { title: 'Alianza estratégica', effects: [add(3, 800), add(0, 800), add(5, -1000)] },
     { title: 'Salida a Wall Street', effects: [mul(5), add(0, -300), add(1, -300), add(2, -300)] },
     { title: 'Desplome puntual', effects: [div(3), add(0, 200), add(1, 200), add(4, 200)] },
+    // --- v0.3: cartas con elección de 1 o 2 acciones y el resto fijas ---
+    { title: 'Rumor en el parqué', choices: [{ key: 'a', label: 'Elige la acción que sube 500' }],
+      effects: [add(ch('a'), 500), add(3, -300), add(4, -300)] },
+    { title: 'Chivatazo', choices: [{ key: 'a', label: 'Elige la acción que sube 800' }],
+      effects: [add(ch('a'), 800), add(0, -400), add(5, -400)] },
+    { title: 'Contrato del siglo', choices: [{ key: 'a', label: 'Elige la acción que se multiplica ×2' }],
+      effects: [mul(ch('a')), add(1, -500), add(2, -500)] },
+    { title: 'Auditoría sorpresa', choices: [{ key: 'a', label: 'Elige la acción que se divide ÷2' }],
+      effects: [div(ch('a')), add(3, 400), add(4, 400)] },
+    { title: 'Fondo soberano', choices: [{ key: 'a', label: 'Elige una acción que sube 600' }, { key: 'b', label: 'Elige otra acción que sube 600' }],
+      effects: [add(ch('a'), 600), add(ch('b'), 600), add(5, -800)] },
+    { title: 'Huida de capitales', choices: [{ key: 'a', label: 'Elige una acción que baja 600' }, { key: 'b', label: 'Elige otra acción que baja 600' }],
+      effects: [add(ch('a'), -600), add(ch('b'), -600), add(0, 900)] },
+    { title: 'OPA amistosa', choices: [{ key: 'a', label: 'Elige la acción que sube 1.000' }],
+      effects: [add(ch('a'), 1000), add(2, -400), add(3, -400)] },
+    { title: 'Informe demoledor', choices: [{ key: 'a', label: 'Elige la acción que baja 1.000' }],
+      effects: [add(ch('a'), -1000), add(1, 300), add(4, 300)] },
+    { title: 'Mercado nervioso', choices: [{ key: 'a', label: 'Elige la acción que sube 500' }, { key: 'b', label: 'Elige la acción que baja 500' }],
+      effects: [add(ch('a'), 500), add(ch('b'), -500), add(2, 200)] },
+    { title: 'Todo o nada', choices: [{ key: 'a', label: 'Elige la acción que se multiplica ×2' }, { key: 'b', label: 'Elige la acción que se divide ÷2' }],
+      effects: [mul(ch('a')), div(ch('b')), add(5, 300)] },
+    { title: 'Subasta de frecuencias', choices: [{ key: 'a', label: 'Elige la acción que sube 700' }],
+      effects: [add(ch('a'), 700), add(4, -300), add(1, -300), add(0, 100)] },
+    { title: 'Reestructuración', choices: [{ key: 'a', label: 'Elige una acción que sube 400' }, { key: 'b', label: 'Elige otra acción que sube 400' }],
+      effects: [add(ch('a'), 400), add(ch('b'), 400), add(3, -500), add(4, -500)] },
+    { title: 'Venta masiva', choices: [{ key: 'a', label: 'Elige la acción que baja 800' }],
+      effects: [add(ch('a'), -800), add(5, 400), add(2, 400)] },
+    { title: 'Golpe de efecto', choices: [{ key: 'a', label: 'Elige la acción que sube 1.200' }],
+      effects: [add(ch('a'), 1200), add(0, -600), add(1, -600)] },
+    { title: 'Intervención selectiva', choices: [{ key: 'a', label: 'Elige la acción que vuelve a 1.000' }],
+      effects: [{ target: ch('a'), op: 'set', value: 1000 }, add(3, 300), add(4, -300)] },
+    { title: 'Ampliación de capital', choices: [{ key: 'a', label: 'Elige una acción que sube 300' }, { key: 'b', label: 'Elige otra acción que sube 300' }],
+      effects: [add(ch('a'), 300), add(ch('b'), 300), add(1, -700)] },
   ];
 
   const ROUND_CARDS = [
@@ -85,13 +118,14 @@
     { title: 'Mercado alcista', text: 'Todas las acciones se multiplican por 1,5.', effects: [mul('all', 1.5)] },
   ];
 
+  // Empresas reales del IBEX 35, cada una con un color claramente distinto.
   const COMPANIES = [
-    { name: 'Solaris Energía', short: 'SOL', color: '#f2a516' },
-    { name: 'Banco Ibérico', short: 'BIB', color: '#2f6fdb' },
-    { name: 'TecnoNova', short: 'TNV', color: '#8a4fd6' },
-    { name: 'Naviera Atlántica', short: 'NAV', color: '#14a3a3' },
-    { name: 'Farma Vital', short: 'FAR', color: '#d94060' },
-    { name: 'Construcciones Roca', short: 'ROC', color: '#5c8f2e' },
+    { name: 'Santander', short: 'SAN', color: '#e30613', text: '#ffffff' },
+    { name: 'Iberdrola', short: 'IBE', color: '#2e9e3e', text: '#ffffff' },
+    { name: 'Telefónica', short: 'TEF', color: '#0b5ed7', text: '#ffffff' },
+    { name: 'Repsol', short: 'REP', color: '#ff7a00', text: '#1a1a1a' },
+    { name: 'Inditex', short: 'ITX', color: '#1f1f1f', text: '#ffffff' },
+    { name: 'CaixaBank', short: 'CABK', color: '#f5c400', text: '#1a1a1a' },
   ];
 
   const api = { TURN_CARDS, ROUND_CARDS, COMPANIES };

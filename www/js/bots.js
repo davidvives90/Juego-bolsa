@@ -25,7 +25,8 @@
   }
 
   function randomPicks(state, card) {
-    const pool = state.companies.map((_, i) => i);
+    const fixed = E.fixedTargets(card);
+    const pool = state.companies.map((_, i) => i).filter((i) => !fixed.includes(i));
     const picks = {};
     for (const c of card.choices) {
       const j = Math.floor(E.nextRandom(state) * pool.length);
@@ -105,6 +106,7 @@
     if (me.level === 'facil') return randomPicks(state, card);
     const keys = card.choices.map((c) => c.key);
     const n = state.companies.length;
+    const fixed = E.fixedTargets(card);
     let best = null;
     const rec = (k, used, picks) => {
       if (k === keys.length) {
@@ -120,7 +122,7 @@
         return;
       }
       for (let ci = 0; ci < n; ci++) {
-        if (used.has(ci)) continue;
+        if (used.has(ci) || fixed.includes(ci)) continue;
         used.add(ci); picks[keys[k]] = ci;
         rec(k + 1, used, picks);
         used.delete(ci); delete picks[keys[k]];

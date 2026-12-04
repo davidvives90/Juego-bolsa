@@ -4,13 +4,15 @@ Juego de mesa de bolsa para Android, con bots y varios jugadores en el mismo mó
 
 ## Descargar el APK
 
-Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la release
-**Última versión** (`ultima-version`) como `la-bolsa.apk`. Para instalarlo, ábrelo en el móvil
-y permite instalar apps de origen desconocido.
+Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la release de su versión
+(`vX.Y.Z`) como `la-bolsa-vX.Y.Z.apk`, con las notas de `CHANGELOG.md`. La última está en
+[Releases](../../releases/latest). Para instalarlo, ábrelo en el móvil y permite instalar apps de origen desconocido.
 
-## Reglas (versión 0.2)
+**Sacar una versión nueva:** sube `version` en `package.json` y añade su sección `## X.Y.Z` en `CHANGELOG.md`.
 
-- 6 empresas. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
+## Reglas (versión 0.3)
+
+- 6 empresas reales del IBEX 35 (Santander, Iberdrola, Telefónica, Repsol, Inditex y CaixaBank), cada una de un color. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
 - Cada jugador empieza con 3.000 (se puede cambiar a 5.000 o 10.000).
 - En su turno, el jugador compra o vende acciones al precio del tablero y termina el turno:
   se gira una **carta de tirada**, que mueve entre 3 y las 6 acciones (sube, baja, ×2, ÷2, ×1,5, vuelve a 1.000…).
@@ -31,7 +33,7 @@ y permite instalar apps de origen desconocido.
 ## Estructura
 
 - `www/js/engine.js`: motor del juego, sin dependencias del navegador (servirá también para el modo online).
-- `www/js/cards.js`: mazos de cartas (42 de tirada y 14 de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
+- `www/js/cards.js`: mazos de cartas (58 de tirada, 24 de ellas con elección, y 14 de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
 - `www/js/bots.js`: bots *fácil* (al azar) y *normal* (calcula lo que espera ganar con las cartas posibles).
 - `www/js/ui.js`, `www/css/style.css`: interfaz.
 - `android/`: proyecto Android generado con Capacitor.

@@ -35,9 +35,17 @@
       { name: 'Bot Rita', type: 'facil' },
     ],
     mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorCap: 500, startCash: 3000,
+    theme: 'light', pace: 'normal',
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
   if (cfg.mode === 'cards') cfg.mode = 'rounds';
+  const applyTheme = () => {
+    document.documentElement.dataset.theme = cfg.theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = cfg.theme === 'dark' ? '#10231c' : '#f3efe6';
+  };
+  applyTheme();
+  const PACE_MS = { fast: 2000, normal: 5000, tap: 0 };
   let step = 1; // cantidad por pulsación: 1, 5, 10 o 'all'
   const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
 
@@ -81,6 +89,12 @@
           <div class="field"><label>Dinero inicial</label></div>
           ${seg('startCash', [[3000, '3.000'], [5000, '5.000'], [10000, '10.000']], cfg.startCash)}
         </div>
+        <div class="panel">
+          <h2>Aspecto y ritmo</h2>
+          ${seg('theme', [['light', 'Modo claro'], ['dark', 'Modo oscuro']], cfg.theme)}
+          <div class="field"><label>Cartas de los bots</label></div>
+          ${seg('pace', [['fast', 'Rápido'], ['normal', 'Normal'], ['tap', 'Tocar para seguir']], cfg.pace)}
+        </div>
         <button class="primary" id="start">Empezar partida</button>
         <button class="secondary" id="howto">Cómo se juega</button>
       </div>`;
@@ -96,8 +110,8 @@
     };
     app.querySelectorAll('[data-seg]').forEach((segEl) => segEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const key = segEl.dataset.seg;
-      cfg[key] = key === 'mode' ? b.dataset.v : +b.dataset.v;
-      storeCfg(); renderSetup();
+      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? b.dataset.v : +b.dataset.v;
+      storeCfg(); applyTheme(); renderSetup();
     })));
     document.getElementById('start').onclick = startGame;
     document.getElementById('howto').onclick = showHowTo;
@@ -193,7 +207,7 @@
       : G.settings.mode === 'rounds' ? `Ronda ${G.round}/${G.settings.roundLimit}`
       : `Carta ${Math.min(G.cardsDrawn + 1, G.settings.cardLimit)}/${G.settings.cardLimit}`;
     const axis = [2500, 2000, 1500, 1000, 500, 100].map((v) => `<span style="bottom:${((v / 100 - 1) / 25) * 100 + 2}%">${v >= 1000 ? v / 1000 + 'k' : v}</span>`).join('');
-    const trackH = Math.max(220, Math.min(340, Math.round(window.innerHeight * 0.38)));
+    const trackH = Math.max(220, Math.min(340, Math.round(window.innerHeight * 0.32)));
     app.innerHTML = `
       <div class="game" style="--track-h:${trackH}px">
         <div class="topbar">
@@ -203,20 +217,57 @@
         </div>
         <div class="board">
           <div></div>
-          ${G.companies.map((c, i) => `<div class="head" style="background:${c.color}">${c.short}<small id="pr${i}">${fmt(display[i])}</small></div>`).join('')}
+          ${G.companies.map((c, i) => `<div class="head" style="background:${c.color};color:${c.text || '#111'}">${c.short}<small id="pr${i}">${fmt(display[i])}</small></div>`).join('')}
           <div class="axis">${axis}</div>
           ${G.companies.map((c, i) => `<div class="track" id="tr${i}"><div class="mid"></div>
             <div class="marker" id="mk${i}" style="background:${c.color};bottom:${((display[i] / 100 - 1) / 25) * 100}%"></div></div>`).join('')}
         </div>
-        <div class="players">${G.players.map((pl) => `
-          <button class="chip ${pl.id === G.current ? 'turn' : ''}" data-pl="${pl.id}"><b>${pl.isBot ? '🤖 ' : ''}${esc(pl.name)}</b>
-          <span>💶 ${fmt(pl.cash)}</span><span class="tot">Total ${fmt(E.wealth(G, pl))}</span></button>`).join('')}</div>
+        ${matrixHtml()}
         <div class="trade">${myTurn ? tradeHtml(p) : waitingHtml(p)}</div>
         ${myTurn ? '<div class="endbar"><button class="primary" id="endturn">Terminar turno y girar carta</button></div>' : ''}
       </div>`;
     document.getElementById('menu').onclick = showMenu;
     app.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => showPortfolio(G.players[+b.dataset.pl])));
     if (myTurn) bindTrade(p);
+  }
+
+  // Tabla con las acciones de todos los jugadores (para decidir viendo a los rivales).
+  function matrixHtml() {
+    const last = G.roundFeed && G.roundFeed.length ? G.roundFeed[G.roundFeed.length - 1] : null;
+    return `<div class="matrix">
+      <table>
+        <thead><tr><th class="pn">Jugador</th>${G.companies.map((c) => `<th><span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span></th>`).join('')}<th class="money">Dinero<br>Total</th></tr></thead>
+        <tbody>${G.players.map((pl) => `<tr data-pl="${pl.id}" class="${pl.id === G.current ? 'turn' : ''}">
+          <td class="pn">${pl.isBot ? '🤖' : '🙂'} ${esc(pl.name)}</td>
+          ${pl.shares.map((q) => `<td class="${q ? 'has' : 'zero'}">${q || '·'}</td>`).join('')}
+          <td class="money"><b>${fmt(pl.cash)}</b><br><span>${fmt(E.wealth(G, pl))}</span></td></tr>`).join('')}</tbody>
+      </table>
+      ${last ? `<div class="lastcard">Última carta (${esc(G.players[last.pid].name)}): <b>${esc(last.title)}</b> · ${movesInline(last.moves)}</div>` : ''}
+    </div>`;
+  }
+
+  function movesInline(moves) {
+    if (!moves.length) return 'sin cambios';
+    return moves.map((m) => {
+      const d = m.to - m.from;
+      return `<span class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${G.companies[m.ci].short} ${d > 0 ? '+' : d < 0 ? '−' : '='}${d ? fmt(Math.abs(d)) : ''}</span>`;
+    }).join(' ');
+  }
+
+  function movesTable(moves) {
+    if (!moves.length) return '';
+    return `<table class="moves">${moves.map((m) => {
+      const c = G.companies[m.ci];
+      const d = m.to - m.from;
+      return `<tr><td><span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span></td>
+        <td>${fmt(m.from)} → <b>${fmt(m.to)}</b></td>
+        <td class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '▲ ' : d < 0 ? '▼ ' : '= '}${fmt(Math.abs(d))}</td></tr>`;
+    }).join('')}</table>`;
+  }
+
+  function opsText(ops) {
+    if (!ops || !ops.length) return 'No ha comprado ni vendido.';
+    return ops.map((o) => `${o.net > 0 ? 'Compra' : 'Vende'} ${Math.abs(o.net)} ${G.companies[o.ci].short}`).join(' · ');
   }
 
   // Cartera de un jugador: acciones, cantidad, valor y dinero.
@@ -335,17 +386,30 @@
   }
 
   async function showResult(r, player) {
-    const humanWatching = humansCount() > 0;
-    const auto = player.isBot;
+    const pace = PACE_MS[cfg.pace] ?? 5000;
+    const auto = player.isBot && pace > 0 ? pace : 0;
+    const showOps = player.isBot || humansCount() > 1;
     // 1) carta de tirada
     await showCard({
-      kind: `Carta de ${esc(player.name)}`, card: r.turnCard, lines: eventLines(r.turnEvents), round: false, auto,
+      kind: `Carta de ${esc(player.name)}`,
+      body: `${showOps ? `<div class="ops"><b>${esc(player.name)}:</b> ${esc(opsText(r.ops))}</div>` : ''}
+        <h3>${esc(r.turnCard.title)}</h3><p>${esc(r.turnCard.text)}</p>
+        ${movesTable(E.summarizeMoves(r.turnEvents))}${listOf(eventLines(r.turnEvents))}`,
+      auto,
       onShow: () => animateTo(pricesAfter(r.turnEvents, display)),
     });
-    // 2) carta de fin de ronda
+    // 2) carta de fin de ronda + resumen de la ronda (siempre hay que tocar para seguir)
     if (r.roundCard) {
+      const sm = r.roundSummary;
       await showCard({
-        kind: `Fin de la ronda ${G.round - 1}`, card: r.roundCard, lines: eventLines(r.roundEvents), round: true, auto: auto && !humanWatching ? true : false,
+        kind: `Fin de la ronda ${sm.round}`, round: true,
+        body: `<h3>${esc(r.roundCard.title)}</h3><p>${esc(r.roundCard.text)}</p>
+          ${movesTable(sm.roundMoves)}${listOf(eventLines(r.roundEvents))}
+          <h4>Resumen de la ronda ${sm.round}</h4>
+          ${movesTable(G.companies.map((c, ci) => ({ ci, from: sm.start[ci], to: sm.end[ci] })))}
+          <div class="feed">${sm.feed.map((f) => `<div><b>${esc(G.players[f.pid].name)}</b> · ${esc(opsText(f.ops))}<br>
+            Carta <i>${esc(f.title)}</i>: ${movesInline(f.moves)}</div>`).join('')}</div>`,
+        auto: 0,
         onShow: () => animateTo(G.companies.map((c) => c.price)),
       });
     }
@@ -353,21 +417,21 @@
     if (G.phase !== 'ended') renderGame();
   }
 
-  function showCard({ kind, card, lines, round, auto, onShow }) {
+  const listOf = (lines) => (lines ? `<ul>${lines}</ul>` : '');
+
+  function showCard({ kind, body, round, auto, onShow }) {
     return new Promise((resolve) => {
       openSheet(`<div class="card ${round ? 'round' : ''}">
         <div class="kind">${kind}</div>
-        <h3>${esc(card.title)}</h3>
-        <p>${esc(card.text)}</p>
-        ${lines ? `<ul>${lines}</ul>` : ''}
+        ${body}
         <button class="go" id="ok">Continuar</button>
-        ${auto ? '<div class="auto">Sigue solo en unos segundos</div>' : ''}
+        ${auto ? `<div class="auto">Sigue solo en ${Math.round(auto / 1000)} s</div>` : ''}
       </div>`);
       setTimeout(onShow, 250);
       let done = false;
       const finish = () => { if (done) return; done = true; closeSheet(); resolve(); };
       document.getElementById('ok').onclick = finish;
-      if (auto) setTimeout(finish, 3200);
+      if (auto) setTimeout(finish, auto);
     });
   }
 
@@ -382,8 +446,8 @@
           <h3>${esc(card.title)}</h3>
           <p>${esc(card.text)}</p>
           ${card.choices.map((c) => `<div class="picklabel">${esc(c.label)}</div>
-            <div class="pickgrid">${G.companies.map((co, ci) => `<button data-k="${c.key}" data-ci="${ci}" style="background:${co.color}"
-              class="${picks[c.key] === ci ? 'on' : ''}" ${used.has(ci) && picks[c.key] !== ci ? 'disabled' : ''}>${co.short}<br><small>${fmt(co.price)}</small></button>`).join('')}</div>`).join('')}
+            <div class="pickgrid">${G.companies.map((co, ci) => `<button data-k="${c.key}" data-ci="${ci}" style="background:${co.color};color:${co.text}"
+              class="${picks[c.key] === ci ? 'on' : ''}" ${(used.has(ci) && picks[c.key] !== ci) || (card.fixed || []).includes(ci) ? 'disabled' : ''}>${co.short}<br><small>${fmt(co.price)}</small></button>`).join('')}</div>`).join('')}
           <button class="go" id="ok" ${complete ? '' : 'disabled style="opacity:.4"'}>Aplicar carta</button>
         </div>`);
         sheet.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { picks[b.dataset.k] = +b.dataset.ci; draw(); }));
@@ -397,13 +461,15 @@
     openSheet(`<div class="card"><div class="kind">Menú</div><h3>Partida en pausa</h3>
       <button class="go" id="m-rules" style="margin-bottom:8px">Cómo se juega</button>
       <button class="go" id="m-log" style="margin-bottom:8px">Ver historial</button>
+      <button class="go" id="m-theme" style="margin-bottom:8px">${cfg.theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}</button>
       <button class="go" id="m-exit" style="margin-bottom:8px;background:#7a2a2d">Salir al menú (se guarda)</button>
       <button class="go" id="m-close">Volver</button></div>`);
     document.getElementById('m-close').onclick = closeSheet;
     document.getElementById('m-rules').onclick = showHowTo;
+    document.getElementById('m-theme').onclick = () => { cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark'; storeCfg(); applyTheme(); closeSheet(); renderGame(); };
     document.getElementById('m-log').onclick = () => {
       openSheet(`<div class="card"><div class="kind">Historial</div><h3>Últimos movimientos</h3>
-        <div class="loglist" style="color:#555">${G.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+        <div class="loglist">${G.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>
         <button class="go" id="ok">Cerrar</button></div>`);
       document.getElementById('ok').onclick = closeSheet;
     };

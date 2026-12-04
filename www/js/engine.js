@@ -64,9 +64,13 @@
       endsAt: s.mode === 'time' ? (now ?? Date.now()) + s.timeLimitMin * 60000 : null,
       history: [],
       log: [],
+      turnOps: [],      // operaciones del jugador en el turno actual
+      roundFeed: [],    // lo que ha pasado en la ronda en curso
+      roundStart: null, // precios al empezar la ronda
     };
     state.turnDeck = shuffled(state, Cards.TURN_CARDS.length);
     state.roundDeck = shuffled(state, Cards.ROUND_CARDS.length);
+    state.roundStart = state.companies.map((c) => c.price);
     return state;
   }
 
@@ -95,6 +99,7 @@
     if (cost > p.cash) throw new Error('No tienes suficiente dinero');
     p.cash -= cost;
     p.shares[ci] += qty;
+    recordOp(state, 'buy', ci, qty);
     log(state, `${p.name} compra ${qty} ${state.companies[ci].short} a ${fmt(state.companies[ci].price)}`);
   }
   function sell(state, pid, ci, qty) {
@@ -105,7 +110,28 @@
     if (qty > p.shares[ci]) throw new Error('No tienes tantas acciones');
     p.shares[ci] -= qty;
     p.cash += qty * state.companies[ci].price;
+    recordOp(state, 'sell', ci, qty);
     log(state, `${p.name} vende ${qty} ${state.companies[ci].short} a ${fmt(state.companies[ci].price)}`);
+  }
+
+  // Acumula compras/ventas del turno (comprar y vender la misma empresa se compensa).
+  function recordOp(state, op, ci, qty) {
+    if (!state.turnOps) state.turnOps = [];
+    const signed = op === 'buy' ? qty : -qty;
+    const prev = state.turnOps.find((o) => o.ci === ci);
+    if (prev) prev.net += signed; else state.turnOps.push({ ci, net: signed });
+    state.turnOps = state.turnOps.filter((o) => o.net !== 0);
+  }
+
+  // Resume los eventos de movimiento por empresa: precio inicial y final.
+  function summarizeMoves(events) {
+    const out = [];
+    for (const ev of events) {
+      if (ev.type !== 'move') continue;
+      const m = out.find((x) => x.ci === ev.ci);
+      if (m) m.to = ev.to; else out.push({ ci: ev.ci, from: ev.from, to: ev.to });
+    }
+    return out;
   }
 
   function log(state, text) {
@@ -272,11 +298,17 @@
     return finishTurn(state, null, now);
   }
 
+  // Empresas que no se pueden elegir en una carta porque ya tienen un movimiento fijo.
+  function fixedTargets(card) {
+    return [...new Set(card.effects.map((e) => e.target).filter((t) => typeof t === 'number'))];
+  }
+
   function resolveChoice(state, picks, now) {
     if (state.phase !== 'choose') throw new Error('No hay ninguna elección pendiente');
     const card = Cards.TURN_CARDS[state.pending.idx];
     const chosen = card.choices.map((c) => picks[c.key]);
     if (chosen.some((v) => v === undefined || v < 0 || v >= state.companies.length)) throw new Error('Elección incompleta');
+    if (chosen.some((v) => fixedTargets(card).includes(v))) throw new Error('Esa empresa ya tiene un movimiento fijo en esta carta');
     if (new Set(chosen).size !== chosen.length) throw new Error('Las empresas elegidas deben ser distintas');
     return finishTurn(state, picks, now);
   }
@@ -287,7 +319,11 @@
     const turnEvents = applyEffects(state, Cards.TURN_CARDS[idx], picks);
     log(state, `Carta: ${turnCard.title}`);
     state.pending = null;
-    const result = { turnCard, turnEvents, player: state.current };
+    const result = { turnCard, turnEvents, player: state.current, ops: state.turnOps || [] };
+    if (!state.roundFeed) state.roundFeed = [];
+    if (!state.roundStart) state.roundStart = state.history.length ? state.history[state.history.length - 1].slice() : state.companies.map(() => state.settings.startPrice);
+    state.roundFeed.push({ pid: state.current, title: turnCard.title, ops: result.ops, moves: summarizeMoves(turnEvents) });
+    state.turnOps = [];
 
     state.current = (state.current + 1) % state.players.length;
     if (state.current === 0) {
@@ -295,6 +331,15 @@
       const ridx = drawFrom(state, 'roundDeck', Cards.ROUND_CARDS);
       result.roundCard = describeCard(state, 'round', ridx);
       result.roundEvents = applyEffects(state, Cards.ROUND_CARDS[ridx], null);
+      result.roundSummary = {
+        round: state.round,
+        start: state.roundStart,
+        end: state.companies.map((c) => c.price),
+        feed: state.roundFeed,
+        roundMoves: summarizeMoves(result.roundEvents),
+      };
+      state.roundFeed = [];
+      state.roundStart = state.companies.map((c) => c.price);
       log(state, `Fin de ronda ${state.round}: ${result.roundCard.title}`);
       state.round += 1;
     }
@@ -351,12 +396,13 @@
       text: card.text || lines.map((l) => l.charAt(0).toUpperCase() + l.slice(1)).join('. ') + '.',
       lines,
       choices: card.choices || null,
+      fixed: fixedTargets(card),
     };
   }
 
   const api = {
     MIN_PRICE, MAX_PRICE, STEP, CELLS, DEFAULT_SETTINGS,
-    createGame, buy, sell, maxBuy, endTurn, resolveChoice, wealth, ranking, cellOf,
+    createGame, buy, sell, fixedTargets, summarizeMoves, maxBuy, endTurn, resolveChoice, wealth, ranking, cellOf,
     applyEffects, describeCard, isTimeUp, fmt, nextRandom, Cards,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

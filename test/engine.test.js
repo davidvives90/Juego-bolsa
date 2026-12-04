@@ -98,7 +98,8 @@ test('todas las cartas de tirada mueven al menos 3 acciones', () => {
     // precios variados para que highest/lowest sean distintos
     s.companies.forEach((c, k) => (c.price = 600 + k * 200));
     const picks = {};
-    (card.choices || []).forEach((c, k) => (picks[c.key] = k));
+    const free = [0, 1, 2, 3, 4, 5].filter((i) => !E.fixedTargets(card).includes(i));
+    (card.choices || []).forEach((c, k) => (picks[c.key] = free[k]));
     const events = E.applyEffects(s, card, picks);
     const moved = new Set(events.filter((e) => e.type === 'move').map((e) => e.ci));
     assert.ok(moved.size >= 3, `carta ${i} ${card.title} mueve ${moved.size}`);
@@ -137,4 +138,18 @@ test('modo tiempo termina al cerrar la ronda en la que se acaba el tiempo', () =
   assert.notEqual(s.phase, 'ended'); // falta el turno de B
   turn(61000);
   assert.equal(s.phase, 'ended');
+});
+
+test('resumen de ronda con lo que hizo cada jugador', () => {
+  const s = E.createGame({ mode: 'rounds', roundLimit: 5 }, [{ name: 'A' }, { name: 'B' }], 3, 0);
+  E.buy(s, 0, 1, 2);
+  let r = E.endTurn(s, 0);
+  if (r.needsChoice) r = E.resolveChoice(s, Bots.choosePicks(s, s.current), 0);
+  assert.deepEqual(r.ops, [{ ci: 1, net: 2 }]);
+  r = E.endTurn(s, 0);
+  if (r.needsChoice) r = E.resolveChoice(s, Bots.choosePicks(s, s.current), 0);
+  assert.ok(r.roundSummary);
+  assert.equal(r.roundSummary.feed.length, 2);
+  assert.ok(r.roundSummary.start.every((p) => p === 1000));
+  assert.deepEqual(r.roundSummary.end, s.companies.map((c) => c.price));
 });

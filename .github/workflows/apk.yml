@@ -35,23 +35,37 @@ jobs:
       - name: Aceptar licencias del SDK de Android (ya instalado en el runner)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      - name: Leer versión y notas
+        id: ver
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          IFS=. read MA MI PA <<< "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$((MA*10000 + MI*100 + PA))" >> "$GITHUB_OUTPUT"
+          # Notas: la sección "## VERSION" de CHANGELOG.md
+          awk -v v="## $VERSION" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > release-notes.md
+          cat release-notes.md
+
       - name: Compilar APK (debug)
         working-directory: android
         run: |
+          sed -i "s/versionCode [0-9]*/versionCode ${{ steps.ver.outputs.code }}/; s/versionName \".*\"/versionName \"${{ steps.ver.outputs.version }}\"/" app/build.gradle
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../la-bolsa.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../la-bolsa-v${{ steps.ver.outputs.version }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: la-bolsa-apk
-          path: la-bolsa.apk
+          name: la-bolsa-v${{ steps.ver.outputs.version }}
+          path: la-bolsa-v${{ steps.ver.outputs.version }}.apk
 
-      - name: Publicar en la release "ultima-version"
+      - name: Publicar release v${{ steps.ver.outputs.version }}
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ultima-version
-          name: Última versión
-          prerelease: true
-          files: la-bolsa.apk
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: La Bolsa v${{ steps.ver.outputs.version }}
+          body_path: release-notes.md
+          make_latest: true
+          files: la-bolsa-v${{ steps.ver.outputs.version }}.apk
