@@ -140,7 +140,7 @@
     const seg = (name, opts, val) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     app.innerHTML = `
       <div class="setup">
-        <h1 class="logo">La Bolsa</h1>
+        <h1 class="brand"><img src="img/logo.png" alt="La Bolsa"></h1>
         <p class="tagline">Compra, vende y aguanta el lunes negro.</p>
         ${greeting()}
         ${canResume ? `<button class="primary" id="resume">Continuar partida (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}

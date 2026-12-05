@@ -351,3 +351,6 @@ table.stats { width: 100%; border-collapse: collapse; font-size: 0.9em; margin-b
 table.stats th, table.stats td { padding: 6px 4px; text-align: right; border-bottom: 1px solid rgba(0,0,0,.08); }
 table.stats th:first-child, table.stats td:first-child { text-align: left; font-weight: 600; }
 button.whats { background: #25d366; border-color: #25d366; color: #fff; }
+
+.brand { margin: 0; text-align: center; line-height: 0; }
+.brand img { width: 190px; height: 190px; border-radius: 50%; mix-blend-mode: multiply; }

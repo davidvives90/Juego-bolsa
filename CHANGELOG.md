@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.8.1
+
+- Nuevo icono de la app (moneda de euro con la flecha verde) en el móvil, en la pantalla de carga y en el inicio del juego.
+
 ## 0.8.0
 
 - El dinero va siempre de 100 en 100: dividendos, Hacienda y pagos se redondean a 100 (nunca 50 o 90 €).
