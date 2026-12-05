@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.9.1
+
+- Cobros y pagos agrupados en un cuadro, como el de las acciones: una fila por jugador, una columna por acción y el total. Se acabaron las listas largas de líneas verdes.
+- Cuando una carta hace cobrar o pagar (techo, suelo…), sale una ventana flotante grande con quién cobra y cuánto («¡Techo de CABK! Cobran»). Se cierra al tocarla o al pasar de turno, y el turno de los bots espera un poco más para que dé tiempo a leerla.
+- Fin de ronda: el reparto de dividendos y demás cartas de dinero salen en el mismo cuadro, y en la clasificación se ve cuánto ha ganado o perdido cada jugador en esa ronda.
+
 ## 0.9.0
 
 - **Jugar online, cada uno desde su móvil.** Botón «🌐 Jugar online» en el inicio: uno crea la sala y le sale un código de 5 letras para pasarlo por WhatsApp; los demás entran con ese código. Sin cuentas, solo el nombre.

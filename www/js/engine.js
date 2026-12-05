@@ -130,6 +130,7 @@
     state.turnDeck = shuffledEligible(state);
     state.roundDeck = shuffled(state, Cards.ROUND_CARDS.length);
     state.roundStart = state.companies.map((c) => c.price);
+    state.roundStartWealth = state.players.map((p) => wealth(state, p));
     return state;
   }
 
@@ -466,7 +467,10 @@
         end: state.companies.map((c) => c.price),
         feed: state.roundFeed || [],
         roundMoves: summarizeMoves(result.roundEvents),
+        wealthStart: state.roundStartWealth || null,
+        wealthEnd: state.players.map((p) => wealth(state, p)),
       };
+      state.roundStartWealth = result.roundSummary.wealthEnd;
       state.roundFeed = [];
       state.roundStart = state.companies.map((c) => c.price);
       log(state, `Fin de ronda ${state.round}` + (result.roundCard ? `: ${result.roundCard.title}` : ''));

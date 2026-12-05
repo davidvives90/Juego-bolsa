@@ -363,12 +363,17 @@
       if (G.phase === 'played') {
         const remote = !p.isBot && !isMine(p);
         const pace = p.isBot ? (PACE_MS[cfg.pace] || (G.online ? 5000 : 0)) : remote ? 8000 : 0;
-        setPanel(resultPanel(p, pace), () => { document.getElementById('next').onclick = () => release(); });
+        const money = moneyRows(G.lastPlay.events).rows.length > 0;
+        const pace2 = pace && money ? Math.max(pace, 9000) : pace;
+        setPanel(resultPanel(p, pace2), () => { document.getElementById('next').onclick = () => release(); });
         setTimeout(() => animateTo(G.companies.map((c) => c.price)), 200);
+        const popAt = G.cardsDrawn;
+        if (money) setTimeout(() => { if (G && G.phase === 'played' && G.cardsDrawn === popAt) moneyPop(G.lastPlay.events, 'p' + popAt, moneyTitle(G.lastPlay.events)); }, 700);
         const w = waitFor();
-        if (pace) autoRelease(pace);
+        if (pace2) autoRelease(pace2);
         if (remote) ON.pendingAct = { pid: p.id, kind: 'next', res: () => release(), since: Date.now() };
         await w;
+        hideMoneyPop();
         if (ON) ON.pendingAct = null;
         display = G.companies.map((c) => c.price);
         const r = E.endTurn(G);
@@ -394,6 +399,7 @@
   // ======================= PANTALLA DE JUEGO =======================
   function renderGame() {
     if (!G) return;
+    if (G.phase !== 'played') hideMoneyPop();
     const p = G.players[G.current];
     const n = G.companies.length;
     const progress = G.settings.mode === 'time'
@@ -477,8 +483,8 @@
       const next = G.players[(G.current + 1) % G.players.length];
       return `<div class="turnbox">
         ${G.turnOps && G.turnOps.length ? `<div class="ops"><b>${esc(p.name)}</b> · ${esc(opsText(G.turnOps))}</div>` : ''}
+        ${moneyBox(lp.events, moneyTitle(lp.events))}
         ${cardBox(lp.card, { owner: p.name, picks, moves: lp.moves })}
-        ${listOf(eventLines(lp.events || []))}
         ${canNext ? `<button class="primary" id="next">${G.current === G.players.length - 1 ? 'Fin de la ronda' : `Turno de ${esc(next.name)}`} ➜</button>`
           : `<p class="hint">Sigue en unos segundos…</p>`}
         ${pace ? `<div class="auto">Sigue solo en ${Math.round(pace / 1000)} s</div>` : ''}
@@ -566,7 +572,7 @@
         return `<span class="mv"><span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span>
           ${fmt(m.from)} → <b>${fmt(m.to)}</b> <span class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='}${d ? fmt(Math.abs(d)) : ''}</span></span>`;
       }).join('') || 'Sin cambios'}</div>
-    </div>` + listOf(eventLines(lp.events || []));
+    </div>` + moneyBox(lp.events, moneyTitle(lp.events));
   }
 
   // Devuelve 'anim' solo la primera vez que se pinta un elemento con esa clave (evita repetir la animación).
@@ -712,6 +718,62 @@
   }
   const listOf = (lines) => (lines ? `<ul class="evs">${lines}</ul>` : '');
 
+  // Dinero que se cobra o se paga, agrupado: una fila por jugador, una columna por acción y el total.
+  function moneyRows(events) {
+    const cols = []; const rows = new Map();
+    const colOf = (key) => { if (!cols.includes(key)) cols.push(key); return key; };
+    for (const ev of events || []) {
+      let key = null; let amt = 0;
+      if (ev.type === 'payout' || ev.type === 'dividend') { key = 'c' + ev.ci; amt = ev.amount; }
+      else if (ev.type === 'penalty') { key = 'c' + ev.ci; amt = -ev.amount; }
+      else if (ev.type === 'tax' && ev.amount > 0) { key = 'tax'; amt = -ev.amount; }
+      else if (ev.type === 'bonus') { key = 'bonus'; amt = ev.amount; }
+      if (!key || !amt) continue;
+      colOf(key);
+      const r = rows.get(ev.pid) || { pid: ev.pid, cells: {}, total: 0, notes: [] };
+      r.cells[key] = (r.cells[key] || 0) + amt;
+      r.total += amt;
+      if (ev.type === 'penalty' && (ev.sold || []).length) r.notes.push('vende ' + ev.sold.map((x) => `${x.qty} ${G.companies[x.ci].short}`).join(', '));
+      if (ev.type === 'penalty' && ev.forgiven) r.notes.push(`se le perdonan ${fmt(ev.forgiven)} €`);
+      rows.set(ev.pid, r);
+    }
+    cols.sort((a, b) => (a[0] === 'c' ? +a.slice(1) : 99) - (b[0] === 'c' ? +b.slice(1) : 99));
+    return { cols, rows: [...rows.values()].sort((a, b) => b.total - a.total) };
+  }
+  const signed = (v) => (v > 0 ? '+' : '−') + fmt(Math.abs(v));
+  function moneyBox(events, title) {
+    const { cols, rows } = moneyRows(events);
+    if (!rows.length) return '';
+    const head = (k) => k === 'tax' ? '🏛' : k === 'bonus' ? '🎁' : chipSmall(+k.slice(1));
+    const anyNeg = rows.some((r) => r.total < 0), anyPos = rows.some((r) => r.total > 0);
+    return `<div class="cashbox">
+      <div class="cashbox-t">${title || (anyPos && !anyNeg ? '💰 Cobran' : anyNeg && !anyPos ? '💸 Pagan' : '💰 Cobros y pagos')}${!title && cols.length === 1 ? ' ' + head(cols[0]) : ''}</div>
+      <table>${cols.length > 1 ? `<thead><tr><th></th>${cols.map((k) => `<th>${head(k)}</th>`).join('')}<th>Total</th></tr></thead>` : ''}
+      <tbody>${rows.map((r) => `<tr><td class="pn">${esc(G.players[r.pid].name)}${r.notes.length ? `<small>${esc(r.notes.join(' · '))}</small>` : ''}</td>
+        ${cols.map((k) => `<td class="${(r.cells[k] || 0) > 0 ? 'up' : (r.cells[k] || 0) < 0 ? 'down' : 'zero'}">${r.cells[k] ? signed(r.cells[k]) : '·'}</td>`).join('')}
+        ${cols.length > 1 ? `<td class="tot ${r.total > 0 ? 'up' : 'down'}">${signed(r.total)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  }
+  // Ventana flotante con el dinero de la carta del turno (se cierra al tocarla o al pasar de turno).
+  let popKey = null;
+  function moneyPop(events, key, title) {
+    const html = moneyBox(events, title);
+    if (!html || popKey === key) return;
+    popKey = key;
+    let el = document.getElementById('moneypop');
+    if (!el) { el = document.createElement('div'); el.id = 'moneypop'; document.body.appendChild(el); }
+    el.innerHTML = html + '<div class="pop-x">Tocar para cerrar</div>';
+    el.className = 'show';
+    el.onclick = hideMoneyPop;
+  }
+  function hideMoneyPop() { const el = document.getElementById('moneypop'); if (el) el.className = ''; }
+  function moneyTitle(events) {
+    const pay = (events || []).find((e) => e.type === 'payout');
+    const pen = (events || []).find((e) => e.type === 'penalty');
+    if (pay && !pen) return `💰 ¡Techo de ${G.companies[pay.ci].short}! Cobran`;
+    if (pen && !pay) return `💸 ¡${G.companies[pen.ci].short} toca suelo! Pagan`;
+    return null;
+  }
+
   // Fin de ronda: carta especial + resumen (siempre hay que tocar para seguir).
   // Fin de ronda, sencillo: la carta de mercado (si hay), cómo quedan las acciones y la clasificación.
   function showRoundEnd(r) {
@@ -722,7 +784,7 @@
     return new Promise((resolve) => {
       openSheet(`<div class="card roundend">
         <div class="kind">Fin de la ronda ${sm.round}</div>
-        ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado' }) + listOf(eventLines(r.roundEvents)) : ''}
+        ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado' }) + moneyBox(r.roundEvents) : ''}
         ${peekEv ? `<h4>👁 Las próximas ${peekEv.cards.length} cartas</h4>${peekList(peekEv.cards)}<p class="hint">Puedes volver a verlas con el botón 👁 de arriba.</p>` : ''}
         <h4>Así quedan las acciones</h4>
         <div class="pricegrid">${G.companies.map((c, ci) => {
@@ -731,7 +793,10 @@
             <span class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${d ? fmt(Math.abs(d)) : ''}</span></div>`;
         }).join('')}</div>
         <h4>Clasificación</h4>
-        <div class="ranklist">${rk.map((x, i) => `<div class="${i === 0 ? 'first' : ''}"><span>${i + 1}. ${esc(x.name)}</span><b>${fmt(x.wealth)} €</b></div>`).join('')}</div>
+        <div class="ranklist">${rk.map((x, i) => {
+          const d = sm.wealthStart ? x.wealth - sm.wealthStart[x.id] : 0;
+          return `<div class="${i === 0 ? 'first' : ''}"><span>${i + 1}. ${esc(x.name)}</span><span class="rk-r">${d ? `<em class="${d > 0 ? 'up' : 'down'}">${signed(d)} esta ronda</em>` : ''}<b>${fmt(x.wealth)} €</b></span></div>`;
+        }).join('')}</div>
         <button class="primary" id="ok">${G.phase === 'ended' ? 'Ver resultado final' : `Empezar ronda ${sm.round + 1}`}</button>
       </div>`, { center: true });
       setTimeout(() => animateTo(G.companies.map((c) => c.price)), 250);
@@ -1099,12 +1164,16 @@
     }
     const p = G.players[G.current];
     const mine = isMine(p);
+    if (G.phase !== 'played') hideMoneyPop();
     if (mine && G.phase === 'trade') setPanel(() => tradePanel(p), () => bindTrade(p));
     else if (mine && G.phase === 'card' && E.pendingCard(G).choices) guestPicks(p);
     else if (G.phase === 'played') {
       const k = 'played' + G.cardsDrawn;
       setPanel(resultPanel(p, 0, mine), () => { const nx = document.getElementById('next'); if (nx) nx.onclick = () => { netSend({ t: 'act', device: myDevice, a: { t: 'next' } }); nx.disabled = true; }; });
-      if (ON.animated !== k) { ON.animated = k; setTimeout(() => animateTo(G.companies.map((c) => c.price)), 200); }
+      if (ON.animated !== k) {
+        ON.animated = k; setTimeout(() => animateTo(G.companies.map((c) => c.price)), 200);
+        setTimeout(() => { if (G && G.phase === 'played' && 'played' + G.cardsDrawn === k) moneyPop(G.lastPlay.events, k, moneyTitle(G.lastPlay.events)); }, 700);
+      }
       return;
     } else setPanel(() => waitingPanel(p));
     if (G.companies.some((c, i) => c.price !== display[i])) setTimeout(() => animateTo(G.companies.map((c) => c.price)), 150);
