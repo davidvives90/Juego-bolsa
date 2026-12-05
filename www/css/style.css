@@ -263,3 +263,14 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; }
 .played .up { color: #1f8a4c; } .played .down { color: #c0353b; }
 .matrix td { padding: 2px 1px; }
 .panel-area { padding-bottom: 12px; }
+
+/* ---------- v0.5: carta de mercado ---------- */
+.tcard.roundcard { background: #1d1a2e; color: #f1e9ff; border-color: var(--gold); }
+.tcard.roundcard .crow { border-top-color: rgba(255,255,255,.12); }
+.tcard.roundcard .crow.up .ico { color: #6fe39b; } .tcard.roundcard .crow.down .ico { color: #ff8b8f; }
+.tcard.roundcard .moves td { border-bottom-color: rgba(255,255,255,.12); }
+.tcard.roundcard .pos { color: #6fe39b; } .tcard.roundcard .neg { color: #ff8b8f; }
+.card .tcard { margin-top: 6px; }
+.card .feed div { border-bottom-color: rgba(0,0,0,.1); }
+.card .feed .up { color: #1f8a4c; } .card .feed .down { color: #c0353b; }
+.sheet.center .card { max-height: 88vh; }

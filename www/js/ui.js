@@ -2,7 +2,7 @@
 (function () {
   const E = window.BolsaEngine;
   const Bots = window.BolsaBots;
-  const SAVE_KEY = 'bolsa.partida.v2';
+  const SAVE_KEY = 'bolsa.partida.v3';
   const CFG_KEY = 'bolsa.config.v1';
   const app = document.getElementById('app');
   const sheet = document.getElementById('sheet');
@@ -34,7 +34,7 @@
       { name: 'Bot Paco', type: 'normal' },
       { name: 'Bot Rita', type: 'facil' },
     ],
-    mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorCap: 500, startCash: 3000,
+    mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorPay: 200, roundCards: true, startCash: 3000,
     theme: 'light', pace: 'normal', numCompanies: 6,
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
@@ -53,7 +53,7 @@
     stopTimer();
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { saved = null; }
-    const canResume = saved && saved.phase !== 'ended' && saved.version === 2;
+    const canResume = saved && saved.phase !== 'ended' && saved.version === 3;
     const seg = (name, opts, val) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     app.innerHTML = `
       <div class="setup">
@@ -89,8 +89,11 @@
         </div>
         <div class="panel">
           <h2>Reglas</h2>
-          <div class="field"><label>Tope de pago en el suelo (por acción)</label></div>
-          ${seg('floorCap', [[200, '200'], [500, '500'], [1000, '1.000']], cfg.floorCap)}
+          <div class="field"><label>Si una acción cae por debajo de 100, se paga por acción</label></div>
+          ${seg('floorPay', [[200, '200 ★'], [500, '500'], [1000, '1.000'], ['drop', 'Lo que baje']], cfg.floorPay)}
+          <div class="rules">★ recomendado. «Lo que baje»: si está en 100 y baja 1.000, se pagan 1.000 por acción. Si no hay dinero, se venden primero esas acciones a 100 y después las demás.</div>
+          <div class="field"><label>Carta de mercado al final de cada ronda</label></div>
+          ${seg('roundCards', [[1, 'Sí'], [0, 'No']], cfg.roundCards ? 1 : 0)}
           <div class="field"><label>Dinero inicial</label></div>
           ${seg('startCash', [[3000, '3.000'], [5000, '5.000'], [10000, '10.000']], cfg.startCash)}
         </div>
@@ -115,7 +118,8 @@
     };
     app.querySelectorAll('[data-seg]').forEach((segEl) => segEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const key = segEl.dataset.seg;
-      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? b.dataset.v : +b.dataset.v;
+      const v = b.dataset.v;
+      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
       storeCfg(); applyTheme(); renderSetup();
     })));
     document.getElementById('start').onclick = startGame;
@@ -129,12 +133,12 @@
     openSheet(`<div class="card"><div class="kind">Reglas</div><h3>Cómo se juega</h3>
       <ul>
         <li>Hay de 4 a 10 empresas. Cada acción vale entre <b>100</b> y <b>2.500</b> y todas empiezan en 1.000.</li>
-        <li><b>1. Girar carta:</b> tu turno empieza girando una carta. Antes de nada puedes ver las acciones y el dinero de todos en la tabla.</li>
-        <li><b>2. Elegir:</b> si la carta tiene un <b>Elige ⬇</b>, decides qué acción sube o baja (no puede ser una que ya nombra la carta). Si no, se aplica sola.</li>
-        <li><b>3. Comprar / vender</b> al nuevo precio del tablero y pulsar <b>Terminar turno</b>.</li>
+        <li><b>1. Comprar / vender:</b> al precio del tablero, viendo las acciones y el dinero de todos en la tabla.</li>
+        <li><b>2. Girar carta:</b> la carta mueve las acciones. Si no hay que elegir nada, se aplica sola.</li>
+        <li><b>3. Elegir:</b> si la carta tiene un <b>Elige ⬇</b>, decides qué acción sube o baja (no puede ser una que ya nombra la carta).</li>
         <li>▲ sube, ▼ baja, ×2 se dobla, ½ se divide entre 2 redondeando a la baja (1.500 → 700). <b>Todas las demás</b>: bajan todas menos la que nombra la carta.</li>
-        <li>Cuando todos han jugado, sale una <b>carta de fin de ronda</b> (dividendos, lunes negro, Hacienda…) y un resumen de la ronda.</li>
-        <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño paga por acción lo que falta (con tope). Si no le llega, vende a 100 solo las acciones justas.</li>
+        <li>Cuando todos han jugado, sale la <b>carta de mercado</b> (dividendos, lunes negro, Hacienda…), si está activada, y un resumen de la ronda.</li>
+        <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño paga por acción lo que se haya elegido (200 recomendado, 500, 1.000 o lo que baje). Si no tiene dinero, vende primero esas acciones a 100 y después las demás.</li>
         <li><b>Techo:</b> lo que una acción suba por encima de 2.500 lo cobras por cada acción que tengas.</li>
         <li>Gana quien tenga más dinero sumando el valor de sus acciones.</li>
       </ul><button class="go" id="ok">Entendido</button></div>`, { center: true });
@@ -149,7 +153,7 @@
     }));
     G = E.createGame({
       mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
-      floorCap: cfg.floorCap, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
+      floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
     }, players);
     lastHuman = null;
     save();
@@ -172,19 +176,32 @@
   async function runGame() {
     display = G.companies.map((c) => c.price);
     startTimer();
+    let lastHumanTurn = null;
     while (G.phase !== 'ended') {
       const p = G.players[G.current];
-      if (G.phase === 'draw') {
+      // 1) Comprar / vender y girar carta
+      if (G.phase === 'trade') {
         if (p.isBot) {
-          setPanel(() => `<div class="turnbox"><div class="step">Turno de ${esc(p.name)}</div><div class="waiting">🤖 Girando carta…</div></div>`);
+          setPanel(() => `<div class="turnbox">${steps(1)}<div class="bigturn">🤖 ${esc(p.name)}</div><p class="hint">Comprando y vendiendo…</p></div>`);
           await sleep(500);
+          Bots.playTrades(G);
+          display = G.companies.map((c) => c.price);
+          setPanel(() => `<div class="turnbox">${steps(2)}<div class="bigturn">🤖 ${esc(p.name)}</div>
+            <div class="ops">${esc(opsText(G.turnOps))}</div><p class="hint">Girando carta…</p></div>`);
+          await sleep(PACE_MS[cfg.pace] ? Math.min(1500, PACE_MS[cfg.pace] / 2) : 1200);
         } else {
-          setPanel(drawPanel(p), () => { document.getElementById('flip').onclick = () => release(); });
+          if (humansCount() > 1 && lastHumanTurn !== p.id) {
+            setPanel(passPanel(p), () => { document.getElementById('go').onclick = () => release(); });
+            await waitFor();
+          }
+          lastHumanTurn = p.id;
+          setPanel(() => tradePanel(p), () => bindTrade(p));
           await waitFor();
         }
         E.startTurn(G);
         save();
       }
+      // 2) Carta girada: elegir si toca y aplicarla
       if (G.phase === 'card') {
         const desc = E.pendingCard(G);
         let picks = null;
@@ -192,30 +209,21 @@
           if (p.isBot) picks = Bots.choosePicks(G, G.current);
           else picks = await askPicks(p, desc);
         }
-        const res = E.playCard(G, picks);
+        E.playCard(G, picks);
         save();
-        renderGame();
-        animateTo(G.companies.map((c) => c.price));
-        if (p.isBot) await sleep(400);
-        void res;
       }
-      if (G.phase === 'trade') {
-        if (p.isBot) {
-          await sleep(300);
-          Bots.playTrades(G);
-          display = G.companies.map((c) => c.price);
-          const pace = PACE_MS[cfg.pace] ?? 5000;
-          setPanel(botPanel(p, pace), () => { document.getElementById('next').onclick = () => release(); });
-          const w = waitFor();
-          if (pace) autoRelease(pace);
-          await w;
-        } else {
-          setPanel(() => tradePanel(p), () => bindTrade(p));
-          await waitFor();
-        }
+      // 3) Resultado de la carta y paso al siguiente jugador
+      if (G.phase === 'played') {
+        const pace = p.isBot ? (PACE_MS[cfg.pace] ?? 5000) : 0;
+        setPanel(resultPanel(p, pace), () => { document.getElementById('next').onclick = () => release(); });
+        setTimeout(() => animateTo(G.companies.map((c) => c.price)), 200);
+        const w = waitFor();
+        if (pace) autoRelease(pace);
+        await w;
+        display = G.companies.map((c) => c.price);
         const r = E.endTurn(G);
         save();
-        if (r.roundCard) { setPanel(() => ''); await showRoundEnd(r); }
+        if (r.roundEnd) { setPanel(() => ''); await showRoundEnd(r); }
         display = G.companies.map((c) => c.price);
       }
     }
@@ -273,16 +281,31 @@
     </div>`;
   }
 
-  const steps = (k) => `<div class="steps">${['Girar carta', 'Elegir', 'Comprar'].map((t, i) =>
+  const steps = (k) => `<div class="steps">${['Comprar / vender', 'Girar carta', 'Elegir'].map((t, i) =>
     `<span class="${i + 1 < k ? 'done' : i + 1 === k ? 'now' : ''}">${i + 1}. ${t}</span>`).join('')}</div>`;
 
-  function drawPanel(p) {
+  function passPanel(p) {
     return () => `<div class="turnbox">
-      ${steps(1)}
       <div class="bigturn">Turno de <b>${esc(p.name)}</b></div>
-      ${humansCount() > 1 ? `<p class="hint">Pásale el móvil a ${esc(p.name)}.</p>` : '<p class="hint">Mira el tablero y las acciones de todos antes de girar la carta.</p>'}
-      <button class="primary" id="flip">🂠 Girar carta</button>
+      <p class="hint">Pásale el móvil a ${esc(p.name)}.</p>
+      <button class="primary" id="go">Soy ${esc(p.name)}, empezar</button>
     </div>`;
+  }
+
+  // Resultado de la carta del turno: la carta grande con lo que ha cambiado.
+  function resultPanel(p, pace) {
+    return () => {
+      const lp = G.lastPlay;
+      const picks = Object.fromEntries((lp.card.items || []).filter((i) => i.choose).map((i) => [i.choose, i.ci]));
+      const next = G.players[(G.current + 1) % G.players.length];
+      return `<div class="turnbox">
+        ${G.turnOps && G.turnOps.length ? `<div class="ops"><b>${esc(p.name)}</b> · ${esc(opsText(G.turnOps))}</div>` : ''}
+        ${cardBox(lp.card, { owner: p.name, picks, moves: lp.moves })}
+        ${listOf(eventLines(lp.events || []))}
+        <button class="primary" id="next">${G.current === G.players.length - 1 ? 'Fin de la ronda' : `Turno de ${esc(next.name)}`} ➜</button>
+        ${pace ? `<div class="auto">Sigue solo en ${Math.round(pace / 1000)} s</div>` : ''}
+      </div>`;
+    };
   }
 
   // Icono y texto corto de un movimiento de carta.
@@ -292,7 +315,11 @@
       case 'mul': return { cls: 'up', ico: '×' + String(it.value).replace('.', ','), txt: it.value === 2 ? 'Se dobla' : `×${String(it.value).replace('.', ',')}` };
       case 'div': return { cls: 'down', ico: '½', txt: 'Se divide entre 2' };
       case 'set': return { cls: '', ico: '=', txt: `Vuelve a ${fmt(it.value)}` };
-      case 'toward': return { cls: '', ico: '↔', txt: `Se acerca ${fmt(it.value)} a 1.000` };
+      case 'toward': return { cls: '', ico: '↔', txt: `Se acercan ${fmt(it.value)} a 1.000` };
+      case 'dividend': return { cls: 'up', ico: '💰', txt: `Pagan ${fmt(it.value)} € por acción` };
+      case 'dividendPct': return { cls: 'up', ico: '💰', txt: `Pagan el ${it.value} % de su precio por acción` };
+      case 'tax': return { cls: 'down', ico: '🏛', txt: `Cada jugador paga el ${it.value} % de su dinero` };
+      case 'bonus': return { cls: 'up', ico: '🎁', txt: `Cada jugador recibe ${fmt(it.value)} €` };
       default: return { cls: '', ico: '•', txt: it.text };
     }
   }
@@ -300,7 +327,7 @@
   const chip = (ci) => { const c = G.companies[ci]; return `<span class="tk big" style="background:${c.color};color:${c.text}">${c.short}</span>`; };
 
   // Carta grande con sus movimientos. picks: elecciones actuales; pickable: mostrar selectores.
-  function cardBox(desc, { owner, picks, pickable, moves } = {}) {
+  function cardBox(desc, { owner, picks, pickable, moves, kind } = {}) {
     const rows = desc.items.map((it) => {
       const o = itemOp(it);
       let target;
@@ -308,7 +335,8 @@
         const sel = picks && picks[it.choose] !== undefined ? picks[it.choose] : null;
         target = sel !== null ? chip(sel) : '<span class="choose">Elige ⬇</span>';
       } else if (it.ci !== null && it.ci !== undefined) target = chip(it.ci);
-      else target = `<span class="grp">${GROUP[it.group] || it.text}</span>`;
+      else if (it.group) target = `<span class="grp">${GROUP[it.group] || it.group}</span>`;
+      else target = '';
       let picker = '';
       if (pickable && it.choose) {
         const used = Object.entries(picks).filter(([k]) => k !== it.choose).map(([, v]) => v);
@@ -319,8 +347,8 @@
       }
       return `<div class="crow ${o.cls}"><span class="ico">${o.ico}</span><span class="what">${o.txt}</span>${target}</div>${picker}`;
     }).join('');
-    return `<div class="tcard ${animKey('c' + G.cardsDrawn)}">
-      <div class="tc-kind">${owner ? `Carta de ${esc(owner)}` : 'Carta'}</div>
+    return `<div class="tcard ${desc.deck === 'round' ? 'roundcard' : ''} ${animKey((desc.deck || 'c') + G.cardsDrawn)}">
+      <div class="tc-kind">${kind || (owner ? `Carta de ${esc(owner)}` : 'Carta')}</div>
       <div class="tc-title">${esc(desc.title)}</div>
       ${rows}
       ${moves ? `<div class="tc-moves">${movesTable(moves)}</div>` : ''}
@@ -332,7 +360,7 @@
     return new Promise((resolve) => {
       const html = () => {
         const complete = desc.choices.every((c) => picks[c.key] !== undefined);
-        return `<div class="turnbox">${steps(2)}
+        return `<div class="turnbox">${steps(3)}
           ${cardBox(desc, { owner: p.name, picks, pickable: true })}
           <p class="hint">${desc.choices.map((c) => esc(c.label)).join(' · ')}</p>
           <button class="primary" id="apply" ${complete ? '' : 'disabled'}>${complete ? 'Aplicar carta' : 'Elige las acciones de la carta'}</button>
@@ -422,8 +450,7 @@
   function tradePanel(p) {
     const stockValue = p.shares.reduce((sum, q, ci) => sum + q * G.companies[ci].price, 0);
     const stepOpts = [[1, '1'], [5, '5'], [10, '10'], [50, '50'], ['all', 'Todo']];
-    return `<div class="turnbox">${steps(3)}
-      ${lastPlayBox()}
+    return `<div class="turnbox">${steps(1)}
       <div class="summary">
         <div><span>Tu dinero</span><b>${fmt(p.cash)} €</b></div>
         <div><span>Tus acciones</span><b>${fmt(stockValue)} €</b></div>
@@ -445,7 +472,7 @@
           </div>
         </div>`;
       }).join('') +
-      `<button class="primary endturn" id="endturn">Terminar turno</button></div>`;
+      `<button class="primary endturn" id="endturn">🂠 Girar carta</button></div>`;
   }
 
   function bindTrade(p) {
@@ -491,11 +518,9 @@
       if (ev.type === 'bonus') lines.push(`<li class="pos">${esc(pl)} recibe ${fmt(ev.amount)} €</li>`);
       if (ev.type === 'tax' && ev.amount > 0) lines.push(`<li class="neg">${esc(pl)} paga ${fmt(ev.amount)} € a Hacienda</li>`);
       if (ev.type === 'penalty') {
-        lines.push(ev.forcedSale
-          ? `<li class="neg">${esc(pl)} no puede pagar ${fmt(ev.owed)} € (suelo de ${c}): vende a la fuerza ${ev.lostShares} acciones a 100</li>`
-          : ev.lostShares
-          ? `<li class="neg">${esc(pl)} no puede pagar ${fmt(ev.owed)} € (suelo de ${c}): paga ${fmt(ev.amount)} € y pierde ${ev.lostShares} acciones</li>`
-          : `<li class="neg">${esc(pl)} paga ${fmt(ev.amount)} € (suelo de ${c})</li>`);
+        const sold = (ev.sold || []).map((x) => `${x.qty} ${G.companies[x.ci].short}`).join(', ');
+        lines.push(`<li class="neg">${esc(pl)} paga ${fmt(ev.amount)} € (${fmt(ev.perShare)} por acción de ${c} bajo 100)` +
+          (sold ? ` · vende ${sold} para pagar` : '') + (ev.forgiven ? ` · le faltan ${fmt(ev.forgiven)} € que se le perdonan` : '') + '</li>');
       }
     }
     return lines.join('');
@@ -506,19 +531,19 @@
   function showRoundEnd(r) {
     const sm = r.roundSummary;
     return new Promise((resolve) => {
-      openSheet(`<div class="card round">
+      openSheet(`<div class="card">
         <div class="kind">Fin de la ronda ${sm.round}</div>
-        <h3>${esc(r.roundCard.title)}</h3><p>${esc(r.roundCard.text)}</p>
-        ${movesTable(sm.roundMoves)}${listOf(eventLines(r.roundEvents))}
-        <h4>Resumen de la ronda ${sm.round}</h4>
+        ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado', moves: sm.roundMoves }) + listOf(eventLines(r.roundEvents)) : ''}
+        <h4>Así ha ido la ronda ${sm.round}</h4>
         ${movesTable(G.companies.map((c, ci) => ({ ci, from: sm.start[ci], to: sm.end[ci] })))}
-        <div class="feed">${sm.feed.map((f) => `<div><b>${esc(G.players[f.pid].name)}</b> · carta <i>${esc(f.title)}</i>: ${movesInline(f.moves)}<br>${esc(opsText(f.ops))}</div>`).join('')}</div>
-        <button class="go" id="ok">Empezar ronda ${sm.round + 1}</button>
-      </div>`);
+        <div class="feed">${sm.feed.map((f) => `<div><b>${esc(G.players[f.pid].name)}</b>: ${esc(opsText(f.ops))}<br>Carta <i>${esc(f.title)}</i>: ${movesInline(f.moves)}</div>`).join('')}</div>
+        <button class="go" id="ok">${G.phase === 'ended' ? 'Ver resultado' : `Empezar ronda ${sm.round + 1}`}</button>
+      </div>`, { center: true });
       setTimeout(() => animateTo(G.companies.map((c) => c.price)), 250);
       document.getElementById('ok').onclick = () => { closeSheet(); resolve(); };
     });
   }
+
 
   function showMenu() {
     openSheet(`<div class="card"><div class="kind">Menú</div><h3>Partida en pausa</h3>

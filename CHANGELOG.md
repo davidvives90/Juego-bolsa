@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.5.0
+
+- Orden del turno como en el juego de mesa: **1. Comprar / vender → 2. Girar carta → 3. Elegir (si la carta lo pide)**. Después se ve la carta con lo que ha cambiado y se pasa al siguiente jugador.
+- Suelo nuevo: si una acción cae por debajo de 100, cada dueño paga por acción la cantidad elegida en la configuración: **200 (recomendado, por defecto)**, 500, 1.000 o «lo que baje» (si está en 100 y baja 1.000, se pagan 1.000 por acción).
+- Si no hay dinero para pagar esa deuda, primero se venden a 100 las acciones de esa empresa y, si aún no llega, las demás al precio del tablero. Si ni así llega, se paga lo que se puede.
+- La carta de mercado de fin de ronda se puede quitar en la configuración.
+- La carta de mercado ahora es visual como las del turno: cada efecto en una línea (▼ baja 1.000 · todas, 💰 dividendos, 🏛 Hacienda…) y cómo queda cada acción, seguida del resumen de la ronda.
+
 ## 0.4.0
 
 - Nuevo orden del turno, como en las reglas de las cartas: **1. Girar carta → 2. Elegir (si la carta lo pide) → 3. Comprar o vender → Terminar turno**. Si la carta no tiene elección, la app la aplica sola.

@@ -12,8 +12,8 @@ function reveal(s) {
   return E.playCard(s, card.choices ? Bots.choosePicks(s, s.current) : null);
 }
 function fullTurn(s, now = 0, trade = false) {
-  reveal(s);
   if (trade) Bots.playTrades(s);
+  reveal(s);
   return E.endTurn(s, now);
 }
 
@@ -22,7 +22,7 @@ test('estado inicial', () => {
   assert.equal(s.players[0].cash, 3000);
   assert.ok(s.companies.every((c) => c.price === 1000));
   assert.equal(s.companies.length, 6);
-  assert.equal(s.phase, 'draw');
+  assert.equal(s.phase, 'trade');
 });
 
 test('número de empresas de 4 a 10', () => {
@@ -38,23 +38,23 @@ test('número de empresas de 4 a 10', () => {
   }
 });
 
-test('el turno empieza girando la carta y después se compra', () => {
+test('orden del turno: comprar/vender -> girar carta -> elegir', () => {
   const s = mk();
-  assert.throws(() => E.buy(s, 0, 2, 1), /turno/);
+  assert.equal(s.phase, 'trade');
+  E.buy(s, 0, 2, 2);
+  assert.equal(s.players[0].cash, 1000);
+  assert.throws(() => E.buy(s, 1, 0, 1), /turno/);
   E.startTurn(s);
   assert.equal(s.phase, 'card');
   assert.throws(() => E.buy(s, 0, 2, 1), /turno/);
   const card = E.currentCard(s);
   E.playCard(s, card.choices ? Bots.choosePicks(s, 0) : null);
-  assert.equal(s.phase, 'trade');
-  const price = s.companies[2].price;
-  const q = Math.min(2, Math.floor(3000 / price));
-  E.buy(s, 0, 2, q);
-  assert.equal(s.players[0].cash, 3000 - q * price);
-  assert.throws(() => E.buy(s, 1, 0, 1), /turno/);
-  E.endTurn(s, 0);
+  assert.equal(s.phase, 'played');
+  assert.throws(() => E.sell(s, 0, 2, 1), /turno/);
+  const r = E.endTurn(s, 0);
+  assert.deepEqual(r.ops, [{ ci: 2, net: 2 }]);
   assert.equal(s.current, 1);
-  assert.equal(s.phase, 'draw');
+  assert.equal(s.phase, 'trade');
 });
 
 test('techo: x2 en 2.500 cobra 2.500 por acción', () => {
@@ -92,44 +92,67 @@ test('"tres puntos": sube una y bajan todas las demás', () => {
   assert.deepEqual(s2.companies.map((c) => c.price), [800, 800, 800, 800, 1800, 800]);
 });
 
-test('suelo: paga la bajada con tope 500', () => {
+test('suelo: por defecto se pagan 200 por acción', () => {
   const s = mk();
-  s.companies[0].price = 100;
+  s.companies[0].price = 200;
   s.players[0].shares[0] = 2;
   E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -1000 }] });
   assert.equal(s.companies[0].price, 100);
-  assert.equal(s.players[0].cash, 2000);
+  assert.equal(s.players[0].cash, 3000 - 400);
 });
 
-test('suelo: tope 1000 configurable', () => {
-  const s = mk({ floorCap: 1000 });
+test('suelo: precio fijo 500 o 1000', () => {
+  for (const fp of [500, 1000]) {
+    const s = mk({ floorPay: fp });
+    s.companies[0].price = 100;
+    s.players[0].shares[0] = 2;
+    E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -100 }] });
+    assert.equal(s.players[0].cash, 3000 - 2 * fp);
+  }
+});
+
+test('suelo: "lo que baje" (en 100 y baja 1000 -> paga 1000 por acción)', () => {
+  const s = mk({ floorPay: 'drop' });
   s.companies[0].price = 100;
   s.players[0].shares[0] = 2;
   E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -1000 }] });
   assert.equal(s.players[0].cash, 1000);
 });
 
-test('suelo (regla antigua): si no puede pagar, paga lo que tiene y pierde esas acciones', () => {
-  const s = mk({ floorRule: 'lose' });
+test('suelo: sin dinero vende primero esas acciones a 100 y luego otras al precio del tablero', () => {
+  const s = mk();
   s.companies[0].price = 100;
-  s.players[0].shares[0] = 10;
-  s.players[0].shares[1] = 1;
-  s.players[0].cash = 1000;
-  E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -500 }] });
-  assert.equal(s.players[0].cash, 0);
+  s.companies[1].price = 1000;
+  s.players[0].shares[0] = 10; // debe 10 * 200 = 2000
+  s.players[0].shares[1] = 3;
+  s.players[0].cash = 500;
+  const ev = E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -300 }] });
+  // 500 de efectivo + 10 SAN a 100 = 1500 -> faltan 500 -> vende 1 de la empresa 1 (1000) y le sobran 500
   assert.equal(s.players[0].shares[0], 0);
-  assert.equal(s.players[0].shares[1], 1);
+  assert.equal(s.players[0].shares[1], 2);
+  assert.equal(s.players[0].cash, 500);
+  const pen = ev.find((e) => e.type === 'penalty');
+  assert.equal(pen.forgiven, 0);
 });
 
-test('suelo: venta forzosa de las acciones justas para cubrir la deuda', () => {
+test('suelo: si ni vendiendo todo llega, paga lo que puede y se queda a 0', () => {
   const s = mk();
   s.companies[0].price = 100;
   s.players[0].shares[0] = 10;
-  s.players[0].cash = 1000;
-  E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -500 }] });
-  // debe 10*500 = 5000; vende k = ceil(4000/600) = 7 a 100 -> se queda 3 y paga 1500
-  assert.equal(s.players[0].shares[0], 3);
-  assert.equal(s.players[0].cash, 1000 + 700 - 1500);
+  s.players[0].cash = 0;
+  E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -100 }] });
+  assert.equal(s.players[0].cash, 0);
+  assert.equal(s.players[0].shares[0], 0);
+});
+
+test('sin carta de fin de ronda', () => {
+  const s = E.createGame({ roundLimit: 2, roundCards: false }, [{ name: 'A' }, { name: 'B' }], 5, 0);
+  let r;
+  while (s.phase !== 'ended') {
+    r = fullTurn(s);
+    if (r.roundEnd) { assert.ok(!r.roundCard); assert.ok(r.roundSummary); }
+  }
+  assert.equal(s.round, 3);
 });
 
 test('modo rondas termina tras la carta de fin de la última ronda', () => {
@@ -186,9 +209,9 @@ test('modo tiempo termina al cerrar la ronda en la que se acaba el tiempo', () =
 
 test('resumen de ronda con lo que hizo cada jugador', () => {
   const s = E.createGame({ mode: 'rounds', roundLimit: 5 }, [{ name: 'A' }, { name: 'B' }], 3, 0);
-  reveal(s);
-  const ci = s.companies.findIndex((c) => c.price <= 1500);
+  const ci = 1;
   E.buy(s, 0, ci, 1);
+  reveal(s);
   let r = E.endTurn(s, 0);
   assert.deepEqual(r.ops, [{ ci, net: 1 }]);
   r = fullTurn(s);

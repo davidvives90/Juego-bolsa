@@ -86,7 +86,7 @@
       if (p.shares[ci] > 0 && ratio[ci] < -0.02) doSell(ci, p.shares[ci]);
     });
     // 2) reserva para penalizaciones de acciones que se quedan cerca del suelo
-    const risk = state.companies.reduce((sum, c, ci) => sum + (c.price <= 300 ? p.shares[ci] * state.settings.floorCap : 0), 0);
+    const risk = state.companies.reduce((sum, c, ci) => sum + (c.price <= 300 ? p.shares[ci] * (state.settings.floorPay === 'drop' ? 500 : state.settings.floorPay) : 0), 0);
     const total = E.wealth(state, p);
     let budget = Math.max(0, p.cash - risk - Math.max(200, total * 0.15));
     // 3) comprar las mejores opciones con rentabilidad esperada positiva, sin pasar del 40 % del patrimonio en una empresa

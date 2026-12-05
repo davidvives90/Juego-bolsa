@@ -13,8 +13,8 @@
   const DEFAULT_SETTINGS = {
     startCash: 3000,
     startPrice: 1000,
-    floorCap: 500,          // tope de pago por acción cuando una acción en el suelo tiene que bajar
-    floorRule: 'partial',   // 'partial': si no puede pagar, venta forzosa a 100 de las acciones justas; 'lose': pierde todas
+    floorPay: 200,          // pago por acción si cae por debajo de 100: 200 (recomendado), 500, 1000 o 'drop' (lo que baje)
+    roundCards: true,       // carta de mercado al final de cada ronda (se puede quitar)
     mode: 'rounds',         // 'rounds' (número de rondas), 'time' (minutos, acaba al cerrar la ronda) o 'cards'
     roundLimit: 10,
     numCompanies: 6,        // empresas en el tablero (4 a 10)
@@ -78,7 +78,7 @@
   function createGame(settings, players, seed, now) {
     const s = Object.assign({}, DEFAULT_SETTINGS, settings || {});
     const state = {
-      version: 2,
+      version: 3,
       settings: s,
       rng: (seed === undefined ? Math.floor(Math.random() * 2 ** 32) : seed) >>> 0,
       companies: Cards.COMPANIES.slice(0, nCompanies(s)).map((c) => ({ ...c, price: s.startPrice })),
@@ -95,7 +95,7 @@
       cardsDrawn: 0,
       turnDeck: [],
       roundDeck: [],
-      phase: 'draw', // 'draw' | 'card' | 'trade' | 'ended'
+      phase: 'trade', // 'trade' (comprar/vender) -> 'card' (carta girada) -> 'played' -> siguiente jugador | 'ended'
       boughtThisTurn: 0,
       pending: null,
       startedAt: now ?? Date.now(),
@@ -219,6 +219,54 @@
     }
   }
 
+  // Cuánto se paga por acción cuando una acción cae por debajo de 100.
+  // floorPay: 200 (recomendado), 500, 1000 = precio fijo; 'drop' = lo que baja por debajo de 100.
+  function floorPayment(state, raw) {
+    const fp = state.settings.floorPay;
+    return fp === 'drop' ? MIN_PRICE - raw : fp;
+  }
+
+  /* Cobra la deuda del suelo a un jugador. Si no tiene dinero suficiente:
+   *  1) vende al banco a 100 las acciones de esa empresa, las justas para pagar;
+   *  2) si aún no llega, vende sus otras acciones al precio del tablero (de la más barata a la más cara);
+   *  3) si ni así llega, paga lo que tiene y el resto de la deuda se perdona. */
+  function payFloorDebt(state, p, ci, q, perShare, events) {
+    const c = state.companies[ci];
+    let debt = perShare * q;
+    const owed = debt;
+    const sold = [];
+    const pay = (amount) => { const x = Math.min(amount, debt); debt -= x; return x; };
+    // efectivo
+    let fromCash = Math.min(p.cash, debt);
+    p.cash -= fromCash; debt -= fromCash;
+    // 1) acciones de la empresa afectada a 100
+    if (debt > 0) {
+      const k = Math.min(p.shares[ci], Math.ceil(debt / MIN_PRICE));
+      p.shares[ci] -= k;
+      const got = k * MIN_PRICE;
+      p.cash += got - pay(got);
+      if (k) sold.push({ ci, qty: k, price: MIN_PRICE });
+    }
+    // 2) otras acciones al precio del tablero
+    if (debt > 0) {
+      const others = state.companies.map((co, i) => i).filter((i) => i !== ci && p.shares[i] > 0)
+        .sort((x, y) => state.companies[x].price - state.companies[y].price);
+      for (const oi of others) {
+        if (debt <= 0) break;
+        const price = state.companies[oi].price;
+        const k = Math.min(p.shares[oi], Math.ceil(debt / price));
+        p.shares[oi] -= k;
+        const got = k * price;
+        p.cash += got - pay(got);
+        sold.push({ ci: oi, qty: k, price });
+      }
+    }
+    const forgiven = debt;
+    events.push({ type: 'penalty', pid: p.id, ci, perShare, owed, amount: owed - forgiven, sold, forgiven });
+    log(state, `${p.name} paga ${fmt(owed - forgiven)} por ${q} ${c.short} bajo 100` +
+      (sold.length ? ` (vende ${sold.map((x) => `${x.qty} ${state.companies[x.ci].short}`).join(', ')})` : ''));
+  }
+
   // Mueve una acción a un precio "bruto" y aplica las reglas de suelo y techo.
   function movePrice(state, ci, raw, events) {
     const c = state.companies[ci];
@@ -238,35 +286,10 @@
       }
     } else if (raw < MIN_PRICE) {
       to = MIN_PRICE;
-      const perShare = Math.min(MIN_PRICE - raw, state.settings.floorCap);
+      const perShare = floorPayment(state, raw);
       for (const p of state.players) {
         const q = p.shares[ci];
-        if (q > 0) {
-          const owed = perShare * q;
-          if (p.cash >= owed) {
-            p.cash -= owed;
-            events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: owed, lostShares: 0 });
-            log(state, `${p.name} paga ${fmt(owed)} porque ${c.short} cae por debajo de 100`);
-          } else if (state.settings.floorRule === 'lose') {
-            const paid = p.cash;
-            p.cash = 0;
-            p.shares[ci] = 0;
-            events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: paid, owed, lostShares: q });
-            log(state, `${p.name} no puede pagar ${fmt(owed)}: paga ${fmt(paid)} y pierde sus ${q} ${c.short}`);
-          } else {
-            // Venta forzosa: vende a 100 solo las acciones necesarias para cubrir la deuda
-            // (las acciones vendidas ya no pagan penalización).
-            const k = Math.min(q, Math.ceil((owed - p.cash) / (perShare + MIN_PRICE)));
-            const keep = q - k;
-            const debt = keep * perShare;
-            const cashAfter = p.cash + k * MIN_PRICE - debt;
-            const paid = p.cash + k * MIN_PRICE - Math.max(0, cashAfter);
-            p.cash = Math.max(0, cashAfter);
-            p.shares[ci] = keep;
-            events.push({ type: 'penalty', pid: p.id, ci, perShare, amount: paid, owed, lostShares: k, forcedSale: true });
-            log(state, `${p.name} no puede pagar ${fmt(owed)}: vende a la fuerza ${k} ${c.short} a 100 y paga ${fmt(debt)}`);
-          }
-        }
+        if (q > 0) payFloorDebt(state, p, ci, q, perShare, events);
       }
     }
     c.price = to;
@@ -333,13 +356,12 @@
     return state.settings.mode === 'time' && state.endsAt !== null && (now ?? Date.now()) >= state.endsAt;
   }
 
-  /* Flujo de un turno (v0.4):
-   *   'draw'  -> startTurn(): se gira la carta de tirada y empieza el turno.
-   *   'card'  -> playCard(picks): si la carta tiene elección, el jugador elige; se aplica la carta.
-   *   'trade' -> el jugador compra/vende con los precios nuevos y llama a endTurn().
-   * Al terminar el turno del último jugador sale la carta de fin de ronda. */
+  /* Flujo de un turno (v0.5), en el orden del juego de mesa:
+   *   'trade'  -> el jugador compra/vende y llama a startTurn() para girar la carta.
+   *   'card'   -> playCard(picks): si la carta tiene elección, el jugador elige; se aplica la carta.
+   *   'played' -> endTurn(): pasa al siguiente jugador (y al cerrar la ronda sale la carta de mercado). */
   function startTurn(state) {
-    if (state.phase !== 'draw') throw new Error('El turno ya ha empezado');
+    if (state.phase !== 'trade') throw new Error('Ahora no se puede girar carta');
     if (state.turnDeck.length === 0) state.turnDeck = shuffledEligible(state);
     const idx = state.turnDeck.shift();
     state.cardsDrawn += 1;
@@ -375,30 +397,31 @@
     const moves = summarizeMoves(turnEvents);
     log(state, `${state.players[state.current].name} juega la carta ${turnCard.title}`);
     state.pending = null;
-    state.turnOps = [];
-    state.boughtThisTurn = 0;
     if (!state.roundFeed) state.roundFeed = [];
-    state.roundFeed.push({ pid: state.current, title: turnCard.title, ops: [], moves });
+    state.roundFeed.push({ pid: state.current, title: turnCard.title, ops: (state.turnOps || []).slice(), moves });
     state.lastPlay = { pid: state.current, card: turnCard, moves, events: turnEvents };
     state.history.push(state.companies.map((c) => c.price));
-    state.phase = 'trade';
+    state.phase = 'played';
     return { turnCard, turnEvents, moves, player: state.current };
   }
 
   function endTurn(state, now) {
-    if (state.phase !== 'trade') throw new Error('No se puede terminar el turno ahora');
+    if (state.phase !== 'played') throw new Error('No se puede terminar el turno ahora');
     const result = { player: state.current, ops: state.turnOps || [] };
-    const feed = state.roundFeed && state.roundFeed[state.roundFeed.length - 1];
-    if (feed && feed.pid === state.current) feed.ops = result.ops;
     state.turnOps = [];
     state.boughtThisTurn = 0;
 
     state.current = (state.current + 1) % state.players.length;
     if (state.current === 0) {
-      // Fin de ronda: carta especial
-      const ridx = drawFrom(state, 'roundDeck', Cards.ROUND_CARDS);
-      result.roundCard = describe(state, Cards.ROUND_CARDS[ridx], 'round');
-      result.roundEvents = applyEffects(state, Cards.ROUND_CARDS[ridx], null);
+      // Fin de ronda: carta de mercado (si está activada) y resumen
+      result.roundEnd = true;
+      if (state.settings.roundCards !== false) {
+        const ridx = drawFrom(state, 'roundDeck', Cards.ROUND_CARDS);
+        result.roundCard = describe(state, Cards.ROUND_CARDS[ridx], 'round');
+        result.roundEvents = applyEffects(state, Cards.ROUND_CARDS[ridx], null);
+      } else {
+        result.roundEvents = [];
+      }
       result.roundSummary = {
         round: state.round,
         start: state.roundStart,
@@ -408,13 +431,13 @@
       };
       state.roundFeed = [];
       state.roundStart = state.companies.map((c) => c.price);
-      log(state, `Fin de ronda ${state.round}: ${result.roundCard.title}`);
+      log(state, `Fin de ronda ${state.round}` + (result.roundCard ? `: ${result.roundCard.title}` : ''));
       state.round += 1;
       state.history.push(state.companies.map((c) => c.price));
     }
 
     const st = state.settings;
-    const roundClosed = !!result.roundCard;
+    const roundClosed = !!result.roundEnd;
     const done =
       (st.mode === 'cards' && state.cardsDrawn >= st.cardLimit) ||
       (st.mode === 'rounds' && roundClosed && state.round > st.roundLimit) ||
@@ -424,7 +447,7 @@
       result.ended = true;
       result.ranking = ranking(state);
     } else {
-      state.phase = 'draw';
+      state.phase = 'trade';
     }
     return result;
   }

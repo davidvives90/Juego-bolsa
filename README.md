@@ -10,20 +10,20 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 
 **Sacar una versión nueva:** sube `version` en `package.json` y añade su sección `## X.Y.Z` en `CHANGELOG.md`.
 
-## Reglas (versión 0.4)
+## Reglas (versión 0.5)
 
 - De 4 a 10 empresas reales del IBEX 35 (Santander, Iberdrola, Telefónica, Repsol, Inditex, CaixaBank, BBVA, Ferrovial, Aena y Endesa), cada una de un color. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
 - Cada jugador empieza con 3.000 (se puede cambiar a 5.000 o 10.000).
-- Turno: **1.** se gira una **carta de tirada**; **2.** si la carta tiene elección («un punto»), el jugador elige la
-  empresa (cualquiera menos las que nombra la carta), si no se aplica sola; **3.** el jugador compra o vende al nuevo
-  precio y termina el turno. Durante todo el turno se ven las acciones y el dinero de todos.
+- Turno: **1.** el jugador compra o vende al precio del tablero; **2.** gira una **carta de tirada**; **3.** si la carta
+  tiene elección («un punto»), elige la empresa (cualquiera menos las que nombra la carta), si no se aplica sola.
+  Durante todo el turno se ven las acciones y el dinero de todos.
 - Movimientos: ▲ sube, ▼ baja, ×2 dobla, ½ divide entre 2 redondeando a la baja (1.500 → 700),
   «todas las demás» (tres puntos) baja todas menos la que nombra la carta.
 - Las empresas que nombra una carta se asignan al girarla, así el mazo sirve para cualquier número de empresas.
-- Cuando todos han jugado, sale una **carta de fin de ronda**: dividendos, lunes negro, Hacienda, crisis de deuda…
-- **Suelo:** si una acción tendría que bajar de 100, se queda en 100 y cada dueño paga, por acción,
-  lo que falta, con un tope de 500 (o 200 / 1.000, se elige al empezar). Si no le llega el dinero, vende al banco
-  a 100 solo las acciones justas para cubrir la deuda y se queda el resto (venta forzosa).
+- Cuando todos han jugado, sale una **carta de mercado** (se puede desactivar): dividendos, lunes negro, Hacienda, crisis de deuda…
+- **Suelo:** si una acción tendría que bajar de 100, se queda en 100 y cada dueño paga por acción lo que se elija al
+  empezar: 200 (recomendado), 500, 1.000 o «lo que baje» por debajo de 100. Si no tiene dinero, vende primero a 100 las
+  acciones de esa empresa y después las demás al precio del tablero; si ni así llega, paga lo que puede.
 - **Techo:** si una acción tendría que pasar de 2.500, se queda en 2.500 y cada dueño cobra el exceso por acción
   (por ejemplo, ×2 estando en 2.500 paga 2.500 por acción).
 - Los precios resultantes de ×2, ÷2, etc. se redondean a la casilla de 100 más cercana.
