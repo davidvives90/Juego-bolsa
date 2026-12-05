@@ -2,5 +2,12 @@
   "appId": "com.davidvives.bolsa",
   "appName": "La Bolsa",
   "webDir": "www",
-  "android": { "backgroundColor": "#10231c" }
+  "android": {
+    "backgroundColor": "#f3efe6"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css"
+    }
+  }
 }

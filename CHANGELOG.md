@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.7.0
+
+- Los botones del sistema de Android ya no tapan los de la app: la app deja libre la zona de los botones y de la barra de estado.
+- Diseño unificado: solo dos tipos de botón (principal amarillo y secundario con borde), mismos bordes redondeados, tamaños y espaciados en todas las pantallas, y menú más ordenado.
+- Fin de ronda más sencillo: la carta de mercado, una cuadrícula con el precio de cada acción y cuánto ha cambiado, y la clasificación. Se quita el detalle jugada a jugada.
+- Corregidas las cartas de «las 3 más caras / más baratas»: con pocas empresas pasan a ser «las 2 más caras / baratas» (nunca más de la mitad), para que no se solapen.
+- Textos de las cartas en plural cuando afectan a varias («las 2 más caras suben 700»).
+- Al elegir en una carta, las empresas que no se pueden elegir salen en gris y la elegida lleva ✓.
+
 ## 0.6.0
 
 - Bajadas más contenidas en las cartas de tirada: todas las bajadas se reducen a la mitad y ninguna pasa de 500 (antes había de 600 a 1.000).

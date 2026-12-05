@@ -221,3 +221,15 @@ test('resumen de ronda con lo que hizo cada jugador', () => {
   assert.ok(r.roundSummary.start.every((p) => p === 1000));
   assert.deepEqual(r.roundSummary.end, s.companies.map((c) => c.price));
 });
+
+test('"las más caras / baratas" no se solapan con pocas empresas', () => {
+  for (const n of [4, 5, 6, 10]) {
+    const s = E.createGame({ numCompanies: n, drawStarter: false }, [{ name: 'A' }, { name: 'B' }], 1, 0);
+    s.companies.forEach((c, i) => (c.price = 500 + i * 200));
+    const ev = E.applyEffects(s, { effects: [{ target: 'top3', op: 'add', value: 100 }, { target: 'bottom3', op: 'add', value: -100 }] });
+    const moved = ev.filter((e) => e.type === 'move').map((e) => e.ci);
+    assert.equal(new Set(moved).size, moved.length, `n=${n}`);
+    const card = E.describe(s, { title: 't', effects: [{ target: 'top3', op: 'add', value: 700 }] }, 'round');
+    assert.match(card.text, n < 6 ? /las 2 más caras suben/i : /las 3 más caras suben/i);
+  }
+});

@@ -1,7 +1,7 @@
 /* Mazos de cartas del juego de bolsa.
  *
  * Cada carta tiene una lista de efectos que se aplican en orden.
- * target:  hueco de empresa (0, 1, 2…: al girar la carta se asigna a una empresa al azar) | 'all' | 'others' (todas menos las nombradas) | 'highest' | 'lowest' | 'top3' | 'bottom3'
+ * target:  hueco de empresa (0, 1, 2…: al girar la carta se asigna a una empresa al azar) | 'all' | 'others' (todas menos las nombradas) | 'highest' | 'lowest' | 'top3' | 'bottom3' (las 3 más caras/baratas; con pocas empresas, la mitad)
  *          | 'atFloor' | 'atCeil' | {choose: 'a'} (empresa elegida por el jugador)
  * op:      'add' (sube/baja value €), 'mul' (×value), 'div' (÷value), 'set' (fija a value),
  *          'toward' (acerca a 1000 en value €), 'dividend' (paga value € por acción),
@@ -132,12 +132,12 @@ const ROUND_CARDS = [
     { title: 'Martes de euforia', text: 'Todas las acciones suben 500.', effects: [add('all', 500)] },
     { title: 'Dividendo extraordinario', text: 'La acción más cara paga 300 por acción.', effects: [{ target: 'highest', op: 'dividend', value: 300 }] },
     { title: 'Hacienda', text: 'Cada jugador paga el 10 % de su efectivo.', effects: [{ op: 'tax', value: 10 }] },
-    { title: 'Burbuja especulativa', text: 'Las 3 más caras suben 700 y las 3 más baratas bajan 300.', effects: [add('top3', 700), add('bottom3', -300)] },
+    { title: 'Burbuja especulativa', effects: [add('top3', 700), add('bottom3', -300)] },
     { title: 'Crisis de deuda', text: 'Todas las acciones se dividen entre 2.', effects: [div('all')] },
     { title: 'Plan de rescate', text: 'Las acciones en 100 suben 400 y todas suben 100.', effects: [add('atFloor', 400), add('all', 100)] },
     { title: 'Dividendo fijo', text: 'Cada acción paga 100.', effects: [{ target: 'all', op: 'dividend', value: 100 }] },
-    { title: 'Pánico en la bolsa', text: 'Las 3 acciones más caras bajan 800.', effects: [add('top3', -800)] },
-    { title: 'Recuperación', text: 'Las 3 acciones más baratas suben 800.', effects: [add('bottom3', 800)] },
+    { title: 'Pánico en la bolsa', effects: [add('top3', -800)] },
+    { title: 'Recuperación', effects: [add('bottom3', 800)] },
     { title: 'Normalización', text: 'Todas las acciones se acercan 500 a 1.000.', effects: [{ target: 'all', op: 'toward', value: 500 }] },
     { title: 'Subvención', text: 'Cada jugador recibe 500.', effects: [{ op: 'bonus', value: 500 }] },
     { title: 'Mercado alcista', text: 'Todas las acciones se multiplican por 1,5.', effects: [mul('all', 1.5)] },

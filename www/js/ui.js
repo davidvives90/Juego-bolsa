@@ -141,7 +141,7 @@
         <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño paga por acción lo que se haya elegido (200 recomendado, 500, 1.000 o lo que baje). Si no tiene dinero, vende primero esas acciones a 100 y después las demás.</li>
         <li><b>Techo:</b> lo que una acción suba por encima de 2.500 lo cobras por cada acción que tengas.</li>
         <li>Gana quien tenga más dinero sumando el valor de sus acciones.</li>
-      </ul><button class="go" id="ok">Entendido</button></div>`, { center: true });
+      </ul><button class="primary" id="ok">Entendido</button></div>`, { center: true });
     document.getElementById('ok').onclick = closeSheet;
   }
 
@@ -168,7 +168,7 @@
       openSheet(`<div class="card draw"><div class="kind">Sorteo</div><h3>¿Quién empieza?</h3>
         <div class="drawname" id="dn">${names[0]}</div>
         <div id="order" class="order hidden">Orden de juego: ${names.join(' → ')}</div>
-        <button class="go hidden" id="ok">¡A jugar!</button></div>`, { center: true });
+        <button class="primary hidden" id="ok">¡A jugar!</button></div>`, { center: true });
       const dn = document.getElementById('dn');
       // el sorteado ya es el jugador 0; damos 2-3 vueltas y paramos en él
       const total = names.length * 3;
@@ -365,7 +365,7 @@
         const sel = picks && picks[it.choose] !== undefined ? picks[it.choose] : null;
         target = sel !== null ? chip(sel) : '<span class="choose">Elige ⬇</span>';
       } else if (it.ci !== null && it.ci !== undefined) target = chip(it.ci);
-      else if (it.group) target = `<span class="grp">${GROUP[it.group] || it.group}</span>`;
+      else if (it.group) target = `<span class="grp">${it.groupLabel ? it.groupLabel.charAt(0).toUpperCase() + it.groupLabel.slice(1) : (GROUP[it.group] || it.group)}</span>`;
       else target = '';
       let picker = '';
       if (pickable && it.choose) {
@@ -473,7 +473,7 @@
 
   function showPortfolio(pl) {
     openSheet(`<div class="card"><div class="kind">Cartera</div><h3>${pl.isBot ? '🤖 ' : ''}${esc(pl.name)}</h3>
-      <div class="pf light">${portfolioHtml(pl)}</div><button class="go" id="ok">Cerrar</button></div>`);
+      <div class="pf light">${portfolioHtml(pl)}</div><button class="primary" id="ok">Cerrar</button></div>`);
     document.getElementById('ok').onclick = closeSheet;
   }
 
@@ -558,37 +558,45 @@
   const listOf = (lines) => (lines ? `<ul class="evs">${lines}</ul>` : '');
 
   // Fin de ronda: carta especial + resumen (siempre hay que tocar para seguir).
+  // Fin de ronda, sencillo: la carta de mercado (si hay), cómo quedan las acciones y la clasificación.
   function showRoundEnd(r) {
     const sm = r.roundSummary;
+    const rk = E.ranking(G);
     return new Promise((resolve) => {
-      openSheet(`<div class="card">
+      openSheet(`<div class="card roundend">
         <div class="kind">Fin de la ronda ${sm.round}</div>
-        ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado', moves: sm.roundMoves }) + listOf(eventLines(r.roundEvents)) : ''}
-        <h4>Así ha ido la ronda ${sm.round}</h4>
-        ${movesTable(G.companies.map((c, ci) => ({ ci, from: sm.start[ci], to: sm.end[ci] })))}
-        <div class="feed">${sm.feed.map((f) => `<div><b>${esc(G.players[f.pid].name)}</b>: ${esc(opsText(f.ops))}<br>Carta <i>${esc(f.title)}</i>: ${movesInline(f.moves)}</div>`).join('')}</div>
-        <button class="go" id="ok">${G.phase === 'ended' ? 'Ver resultado' : `Empezar ronda ${sm.round + 1}`}</button>
+        ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado' }) + listOf(eventLines(r.roundEvents)) : ''}
+        <h4>Así quedan las acciones</h4>
+        <div class="pricegrid">${G.companies.map((c, ci) => {
+          const d = sm.end[ci] - sm.start[ci];
+          return `<div><span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span><b>${fmt(sm.end[ci])}</b>
+            <span class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${d ? fmt(Math.abs(d)) : ''}</span></div>`;
+        }).join('')}</div>
+        <h4>Clasificación</h4>
+        <div class="ranklist">${rk.map((x, i) => `<div class="${i === 0 ? 'first' : ''}"><span>${i + 1}. ${esc(x.name)}</span><b>${fmt(x.wealth)} €</b></div>`).join('')}</div>
+        <button class="primary" id="ok">${G.phase === 'ended' ? 'Ver resultado final' : `Empezar ronda ${sm.round + 1}`}</button>
       </div>`, { center: true });
       setTimeout(() => animateTo(G.companies.map((c) => c.price)), 250);
       document.getElementById('ok').onclick = () => { closeSheet(); resolve(); };
     });
   }
 
-
   function showMenu() {
     openSheet(`<div class="card"><div class="kind">Menú</div><h3>Partida en pausa</h3>
-      <button class="go" id="m-rules" style="margin-bottom:8px">Cómo se juega</button>
-      <button class="go" id="m-log" style="margin-bottom:8px">Ver historial</button>
-      <button class="go" id="m-theme" style="margin-bottom:8px">${cfg.theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}</button>
-      <button class="go" id="m-exit" style="margin-bottom:8px;background:#7a2a2d">Salir al menú (se guarda)</button>
-      <button class="go" id="m-close">Volver</button></div>`);
+      <div class="stack">
+        <button class="primary" id="m-close">Volver a la partida</button>
+        <button class="secondary" id="m-rules">Cómo se juega</button>
+        <button class="secondary" id="m-log">Ver historial</button>
+        <button class="secondary" id="m-theme">${cfg.theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}</button>
+        <button class="secondary danger" id="m-exit">Salir al menú (se guarda)</button>
+      </div></div>`);
     document.getElementById('m-close').onclick = closeSheet;
     document.getElementById('m-rules').onclick = showHowTo;
     document.getElementById('m-theme').onclick = () => { cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark'; storeCfg(); applyTheme(); closeSheet(); renderGame(); };
     document.getElementById('m-log').onclick = () => {
       openSheet(`<div class="card"><div class="kind">Historial</div><h3>Últimos movimientos</h3>
         <div class="loglist">${G.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>
-        <button class="go" id="ok">Cerrar</button></div>`);
+        <button class="primary" id="ok">Cerrar</button></div>`);
       document.getElementById('ok').onclick = closeSheet;
     };
     document.getElementById('m-exit').onclick = () => { closeSheet(); save(); location.reload(); };

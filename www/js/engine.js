@@ -194,6 +194,16 @@
     if (state.log.length > 200) state.log.shift();
   }
 
+  const groupSize = (n) => Math.max(1, Math.min(3, Math.floor(n / 2)));
+  function groupLabel(state, group) {
+    const k = groupSize(state.companies.length);
+    return {
+      all: 'todas', others: 'todas las demás', highest: 'la más cara', lowest: 'la más barata',
+      top3: k === 1 ? 'la más cara' : `las ${k} más caras`, bottom3: k === 1 ? 'la más barata' : `las ${k} más baratas`,
+      atFloor: 'las que están en 100', atCeil: 'las que están en 2.500',
+    }[group] || '?';
+  }
+
   // --- Resolución de objetivos de un efecto ---
   function resolveTargets(state, target, picks, ctx) {
     const n = state.companies.length;
@@ -221,8 +231,9 @@
         const min = Math.min(...all.map((i) => state.companies[i].price));
         return [all.find((i) => state.companies[i].price === min)];
       }
-      case 'top3': return byPrice.slice(-3);
-      case 'bottom3': return byPrice.slice(0, 3);
+      // "Las más caras / baratas": 3 como máximo y nunca más de la mitad, para que no se solapen
+      case 'top3': return byPrice.slice(-groupSize(n));
+      case 'bottom3': return byPrice.slice(0, groupSize(n));
       case 'atFloor': return all.filter((i) => state.companies[i].price <= MIN_PRICE);
       case 'atCeil': return all.filter((i) => state.companies[i].price >= MAX_PRICE);
       default: return [];
@@ -469,21 +480,19 @@
     if (target && target.choose) {
       return picks && picks[target.choose] !== undefined ? name(picks[target.choose]) : 'una a tu elección';
     }
-    return {
-      all: 'todas', others: 'todas las demás', highest: 'la más cara', lowest: 'la más barata', top3: 'las 3 más caras',
-      bottom3: 'las 3 más baratas', atFloor: 'las que están en 100', atCeil: 'las que están en 2.500',
-    }[target] || '?';
+    return groupLabel(state, target);
   }
   function effectText(state, e, picks) {
     const t = targetLabel(state, e.target, picks);
+    const plural = /^(todas|las )/.test(t);
     switch (e.op) {
-      case 'add': return `${t} ${e.value > 0 ? 'sube' : 'baja'} ${fmt(Math.abs(e.value))}`;
+      case 'add': return `${t} ${e.value > 0 ? (plural ? 'suben' : 'sube') : (plural ? 'bajan' : 'baja')} ${fmt(Math.abs(e.value))}`;
       case 'mul': return `${t} ×${String(e.value).replace('.', ',')}`;
       case 'div': return `${t} ÷${e.value}`;
-      case 'set': return `${t} vuelve a ${fmt(e.value)}`;
+      case 'set': return `${t} ${plural ? 'vuelven' : 'vuelve'} a ${fmt(e.value)}`;
       case 'toward': return `${t} se acercan ${fmt(e.value)} a 1.000`;
-      case 'dividend': return `${t} paga ${fmt(e.value)} por acción`;
-      case 'dividendPct': return `${t} paga el ${e.value} % de su precio por acción`;
+      case 'dividend': return `${t} ${plural ? 'pagan' : 'paga'} ${fmt(e.value)} por acción`;
+      case 'dividendPct': return `${t} ${plural ? 'pagan' : 'paga'} el ${e.value} % de su precio por acción`;
       case 'tax': return `cada jugador paga el ${e.value} % de su efectivo`;
       case 'bonus': return `cada jugador recibe ${fmt(e.value)}`;
       default: return '';
@@ -497,6 +506,7 @@
       ci: typeof e.target === 'number' ? e.target : (e.target && e.target.choose && picks ? picks[e.target.choose] : null),
       choose: e.target && e.target.choose ? e.target.choose : null,
       group: typeof e.target === 'string' ? e.target : null,
+      groupLabel: typeof e.target === 'string' ? groupLabel(state, e.target) : null,
     }));
     return {
       deck, title: card.title, items,
