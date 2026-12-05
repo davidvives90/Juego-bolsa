@@ -432,3 +432,17 @@ button.quick { margin: 0 0 14px; }
 .modecard b { display: block; font-size: 17px; }
 .modecard small { display: block; font-size: 13px; color: var(--muted); line-height: 1.35; margin-top: 2px; font-weight: 400; }
 .modecard.on { border-color: var(--gold, #e0b23a); background: rgba(224,178,58,.14); box-shadow: 0 0 0 1px var(--gold, #e0b23a) inset; }
+/* v0.13: tablas de dinero deslizables y suelo a elegir */
+.cashbox { max-width: 100%; box-sizing: border-box; overflow: hidden; }
+.cashbox .cbscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; }
+.cashbox table { width: 100%; min-width: max-content; }
+.cashbox td.pn { position: sticky; left: 0; background: var(--card, #fff); z-index: 1; }
+.cashbox.dense td { font-size: 14px; padding: 6px 6px; }
+.cashbox.dense td.tot { font-size: 15px; }
+.cashbox td.sur { font-size: 13px; font-weight: 600; }
+.cbhint { text-align: center; font-size: 11px; color: var(--muted); margin-top: 4px; }
+#sheet .card { max-width: 100%; box-sizing: border-box; overflow-x: hidden; }
+.floorask .opt { display: block; width: 100%; text-align: left; margin-top: 10px; }
+.floorask .opt small { display: block; font-weight: 400; font-size: 13px; opacity: .8; margin-top: 2px; }
+.cashbox td.tot, .cashbox thead th:last-child { position: sticky; right: 0; background: var(--card, #fff); z-index: 1; box-shadow: -6px 0 6px -6px rgba(0,0,0,.25); }
+.cashbox thead th:first-child { position: sticky; left: 0; background: var(--card, #fff); z-index: 1; }

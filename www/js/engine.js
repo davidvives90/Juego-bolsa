@@ -142,6 +142,7 @@
     state.roundStart = state.companies.map((c) => c.price);
     state.roundStartWealth = state.players.map((p) => wealth(state, p));
     state.chains = [];
+    state.floorPending = [];
     if (s.goals) state.players.forEach((p) => { p.goal = makeGoal(state); });
     return state;
   }
@@ -293,42 +294,74 @@
     }
   }
 
-  function payFloorDebt(state, p, ci, q, perShare, events) {
-    const c = state.companies[ci];
-    let debt = perShare * q;
-    const owed = debt;
-    const sold = [];
-    const pay = (amount) => { const x = Math.min(amount, debt); debt -= x; return x; };
-    // efectivo
-    let fromCash = Math.min(p.cash, debt);
-    p.cash -= fromCash; debt -= fromCash;
-    // 1) acciones de la empresa afectada a 100
-    if (debt > 0) {
-      const k = Math.min(p.shares[ci], Math.ceil(debt / MIN_PRICE));
-      p.shares[ci] -= k;
-      const got = k * MIN_PRICE;
-      p.cash += got - pay(got);
-      if (k) sold.push({ ci, qty: k, price: MIN_PRICE });
-    }
-    // 2) otras acciones al precio del tablero
-    if (debt > 0) {
-      const others = state.companies.map((co, i) => i).filter((i) => i !== ci && p.shares[i] > 0)
-        .sort((x, y) => state.companies[x].price - state.companies[y].price);
-      for (const oi of others) {
-        if (debt <= 0) break;
-        const price = state.companies[oi].price;
-        const k = Math.min(p.shares[oi], Math.ceil(debt / price));
-        p.shares[oi] -= k;
-        const got = k * price;
-        p.cash += got - pay(got);
-        sold.push({ ci: oi, qty: k, price });
+  /* Suelo (v0.13): cuando una acción cae por debajo de 100, cada dueño ELIGE:
+   *  - 'pay': paga perShare por acción y se queda las acciones (si no le llega el efectivo, se venden otras
+   *           acciones suyas, las más baratas primero, al precio del tablero). Solo si le llega.
+   *  - 'surrender': entrega todas sus acciones de esa empresa y no paga nada.
+   * Mientras no elige, la deuda queda en state.floorPending. */
+  function addFloorDebt(state, p, ci, q, perShare, events) {
+    state.floorPending = state.floorPending || [];
+    const ex = state.floorPending.find((x) => x.pid === p.id && x.ci === ci);
+    if (ex) { ex.perShare += perShare; ex.debt = ex.perShare * ex.q; }
+    else state.floorPending.push({ pid: p.id, ci, q, perShare, debt: perShare * q });
+    events.push({ type: 'floorhit', pid: p.id, ci, q, perShare });
+  }
+  const otherSharesValue = (state, p, ci) => p.shares.reduce((sum, q, i) => sum + (i === ci ? 0 : q * state.companies[i].price), 0);
+  function canPayFloor(state, item) {
+    const p = state.players[item.pid];
+    return p.cash + otherSharesValue(state, p, item.ci) >= item.debt;
+  }
+  // Lo que elegiría un bot (o un jugador que no contesta): pagar si le compensa y le llega con el efectivo.
+  function autoFloorChoice(state, item) {
+    const p = state.players[item.pid];
+    return p.cash >= item.debt && item.debt <= item.q * 300 ? 'pay' : 'surrender';
+  }
+  function resolveFloor(state, k, choice) {
+    const item = state.floorPending && state.floorPending[k];
+    if (!item) return [];
+    const events = [];
+    const p = state.players[item.pid];
+    const c = state.companies[item.ci];
+    const q = Math.min(item.q, p.shares[item.ci]);
+    if (choice === 'pay' && canPayFloor(state, item)) {
+      let debt = item.debt;
+      const sold = [];
+      const fromCash = Math.min(p.cash, debt);
+      p.cash -= fromCash; debt -= fromCash;
+      if (debt > 0) {
+        const others = state.companies.map((co, i) => i).filter((i) => i !== item.ci && p.shares[i] > 0)
+          .sort((x, y) => state.companies[x].price - state.companies[y].price);
+        for (const oi of others) {
+          if (debt <= 0) break;
+          const price = state.companies[oi].price;
+          const n = Math.min(p.shares[oi], Math.ceil(debt / price));
+          p.shares[oi] -= n;
+          const got = n * price;
+          const used = Math.min(got, debt);
+          debt -= used; p.cash += got - used;
+          if (p.track) p.track.sold += n;
+          sold.push({ ci: oi, qty: n, price });
+        }
       }
+      if (p.track) p.track.floorPaid += 1;
+      events.push({ type: 'penalty', pid: p.id, ci: item.ci, perShare: item.perShare, owed: item.debt, amount: item.debt, sold, forgiven: 0, kept: q });
+      log(state, `${p.name} paga ${fmt(item.debt)} por sus ${q} ${c.short} bajo 100 y se las queda` +
+        (sold.length ? ` (vende ${sold.map((x) => `${x.qty} ${state.companies[x.ci].short}`).join(', ')})` : ''));
+    } else {
+      p.shares[item.ci] -= q;
+      if (p.track) p.track.floorPaid += 1;
+      events.push({ type: 'surrender', pid: p.id, ci: item.ci, qty: q, value: q * c.price });
+      log(state, `${p.name} entrega sus ${q} ${c.short} en vez de pagar`);
     }
-    const forgiven = debt;
-    if (p.track) p.track.floorPaid += 1;
-    events.push({ type: 'penalty', pid: p.id, ci, perShare, owed, amount: owed - forgiven, sold, forgiven });
-    log(state, `${p.name} paga ${fmt(owed - forgiven)} por ${q} ${c.short} bajo 100` +
-      (sold.length ? ` (vende ${sold.map((x) => `${x.qty} ${state.companies[x.ci].short}`).join(', ')})` : ''));
+    state.floorPending.splice(k, 1);
+    if (!state.floorPending.length) rescueBroke(state, events);
+    return events;
+  }
+  // Resuelve todas las deudas pendientes con la elección automática (bots, simulaciones y por seguridad).
+  function resolveAllFloor(state, events) {
+    const out = events || [];
+    while (state.floorPending && state.floorPending.length) out.push(...resolveFloor(state, 0, autoFloorChoice(state, state.floorPending[0])));
+    return out;
   }
 
   // Mueve una acción a un precio "bruto" y aplica las reglas de suelo y techo.
@@ -354,7 +387,7 @@
       const perShare = floorPayment(state, raw);
       for (const p of state.players) {
         const q = p.shares[ci];
-        if (q > 0) payFloorDebt(state, p, ci, q, perShare, events);
+        if (q > 0) addFloorDebt(state, p, ci, q, perShare, events);
       }
     }
     c.price = to;
@@ -470,6 +503,7 @@
    *   'played' -> endTurn(): pasa al siguiente jugador (y al cerrar la ronda sale la carta de mercado). */
   function startTurn(state) {
     if (state.phase !== 'trade') throw new Error('Ahora no se puede girar carta');
+    resolveAllFloor(state);
     ensureDeck(state, 1);
     const entry = state.turnDeck.shift();
     const idx = entry.idx;
@@ -507,7 +541,7 @@
     }
     const turnCard = describe(state, card, 'turn', picks);
     const turnEvents = applyEffects(state, card, picks);
-    rescueBroke(state, turnEvents);
+    if (!(state.floorPending || []).length) rescueBroke(state, turnEvents);
     const moves = summarizeMoves(turnEvents);
     log(state, `${state.players[state.current].name} juega la carta ${turnCard.title}`);
     state.pending = null;
@@ -635,6 +669,7 @@
 
   function endTurn(state, now) {
     if (state.phase !== 'played') throw new Error('No se puede terminar el turno ahora');
+    resolveAllFloor(state);
     const result = { player: state.current, ops: state.turnOps || [] };
     state.turnOps = [];
     state.boughtThisTurn = 0;
@@ -652,7 +687,7 @@
         result.roundEvents = [];
       }
       if (state.settings.chains) result.chainNews = runChains(state, result.roundEvents);
-      rescueBroke(state, result.roundEvents);
+      if (!(state.floorPending || []).length) rescueBroke(state, result.roundEvents);
       result.roundSummary = {
         round: state.round,
         start: state.roundStart,
@@ -682,6 +717,7 @@
       (st.mode === 'rounds' && roundClosed && state.round > st.roundLimit) ||
       (st.mode === 'time' && roundClosed && isTimeUp(state, now));
     if (done) {
+      resolveAllFloor(state, result.roundEvents);
       if (state.settings.goals) result.goals = state.goalResults = applyGoals(state);
       state.phase = 'ended';
       result.ended = true;
@@ -748,7 +784,7 @@
   const api = {
     MIN_PRICE, MAX_PRICE, STEP, CELLS, DEFAULT_SETTINGS,
     createGame, peekTurnCards, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
-    applyEffects, describe, openAuction, placeBid, closeAuction, goalDone, isFinalRound, currentCard, eligibleTurnCards, concretize, randomMap, isTimeUp, fmt, nextRandom, Cards,
+    applyEffects, describe, resolveFloor, resolveAllFloor, autoFloorChoice, canPayFloor, openAuction, placeBid, closeAuction, goalDone, isFinalRound, currentCard, eligibleTurnCards, concretize, randomMap, isTimeUp, fmt, nextRandom, Cards,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BolsaEngine = api;

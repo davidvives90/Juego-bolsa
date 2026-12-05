@@ -92,13 +92,18 @@ test('"tres puntos": sube una y bajan todas las demás', () => {
   assert.deepEqual(s2.companies.map((c) => c.price), [800, 800, 800, 800, 1800, 800]);
 });
 
-test('suelo: por defecto se pagan 200 por acción', () => {
+test('suelo: por defecto se pagan 200 por acción y el jugador se queda las acciones si elige pagar', () => {
   const s = mk();
   s.companies[0].price = 200;
   s.players[0].shares[0] = 2;
   E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -1000 }] });
   assert.equal(s.companies[0].price, 100);
+  assert.equal(s.floorPending.length, 1);
+  assert.equal(s.floorPending[0].debt, 400);
+  const ev = E.resolveFloor(s, 0, 'pay');
   assert.equal(s.players[0].cash, 3000 - 400);
+  assert.equal(s.players[0].shares[0], 2);
+  assert.equal(ev[0].type, 'penalty');
 });
 
 test('suelo: precio fijo 500 o 1000', () => {
@@ -107,6 +112,7 @@ test('suelo: precio fijo 500 o 1000', () => {
     s.companies[0].price = 100;
     s.players[0].shares[0] = 2;
     E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -100 }] });
+    E.resolveFloor(s, 0, 'pay');
     assert.equal(s.players[0].cash, 3000 - 2 * fp);
   }
 });
@@ -116,31 +122,45 @@ test('suelo: "lo que baje" (en 100 y baja 1000 -> paga 1000 por acción)', () =>
   s.companies[0].price = 100;
   s.players[0].shares[0] = 2;
   E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -1000 }] });
+  E.resolveFloor(s, 0, 'pay');
   assert.equal(s.players[0].cash, 1000);
 });
 
-test('suelo: sin dinero vende primero esas acciones a 100 y luego otras al precio del tablero', () => {
+test('suelo: entregar las acciones no cuesta dinero (no hay doble castigo)', () => {
+  const s = mk();
+  s.companies[0].price = 100;
+  s.players[0].shares[0] = 10;
+  E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -300 }] });
+  const ev = E.resolveFloor(s, 0, 'surrender');
+  assert.equal(s.players[0].shares[0], 0);
+  assert.equal(s.players[0].cash, 3000);
+  assert.equal(ev[0].type, 'surrender');
+});
+
+test('suelo: pagar sin efectivo vende otras acciones y se queda las de la empresa', () => {
   const s = mk();
   s.companies[0].price = 100;
   s.companies[1].price = 1000;
   s.players[0].shares[0] = 10; // debe 10 * 200 = 2000
   s.players[0].shares[1] = 3;
   s.players[0].cash = 500;
-  const ev = E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -300 }] });
-  // 500 de efectivo + 10 SAN a 100 = 1500 -> faltan 500 -> vende 1 de la empresa 1 (1000) y le sobran 500
-  assert.equal(s.players[0].shares[0], 0);
-  assert.equal(s.players[0].shares[1], 2);
+  E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -300 }] });
+  assert.ok(E.canPayFloor(s, s.floorPending[0]));
+  E.resolveFloor(s, 0, 'pay');
+  // 500 de efectivo + 2 IBE (2000) -> sobran 500
+  assert.equal(s.players[0].shares[0], 10);
+  assert.equal(s.players[0].shares[1], 1);
   assert.equal(s.players[0].cash, 500);
-  const pen = ev.find((e) => e.type === 'penalty');
-  assert.equal(pen.forgiven, 0);
 });
 
-test('suelo: si ni vendiendo todo llega, paga lo que puede y se queda a 0', () => {
+test('suelo: si no puede pagar, solo puede entregar las acciones', () => {
   const s = mk();
   s.companies[0].price = 100;
   s.players[0].shares[0] = 10;
   s.players[0].cash = 0;
   E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -100 }] });
+  assert.ok(!E.canPayFloor(s, s.floorPending[0]));
+  E.resolveFloor(s, 0, 'pay');
   assert.equal(s.players[0].cash, 0);
   assert.equal(s.players[0].shares[0], 0);
 });

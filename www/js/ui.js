@@ -298,7 +298,7 @@
           <h2>Reglas</h2>
           <div class="field"><label>Si una acción cae por debajo de 100, se paga por acción</label></div>
           ${seg('floorPay', [[200, '200 ★'], [500, '500'], [1000, '1.000'], ['drop', 'Lo que baje']], cfg.floorPay)}
-          <div class="rules">★ recomendado. «Lo que baje»: si está en 100 y baja 1.000, se pagan 1.000 por acción. Si no hay dinero, se venden primero esas acciones a 100 y después las demás.</div>
+          <div class="rules">★ recomendado. «Lo que baje»: si está en 100 y baja 1.000, se pagan 1.000 por acción. Cada dueño elige: pagar y quedarse las acciones, o entregarlas sin pagar nada.</div>
           <div class="field"><label>Carta de mercado al final de cada ronda</label></div>
           ${seg('roundCards', [[1, 'Sí'], [0, 'No']], cfg.roundCards ? 1 : 0)}
           <div class="field"><label>¿Se puede quedar alguien en bancarrota?</label></div>
@@ -376,7 +376,7 @@
         <li><b>3. Elegir:</b> si la carta tiene un <b>Elige ⬇</b>, decides qué acción sube o baja (no puede ser una que ya nombra la carta).</li>
         <li>▲ sube, ▼ baja, ×2 se dobla, ½ se divide entre 2 redondeando a la baja (1.500 → 700). <b>Todas las demás</b>: bajan todas menos la que nombra la carta.</li>
         <li>Cuando todos han jugado, sale la <b>carta de mercado</b> (dividendos, lunes negro, Hacienda…), si está activada, y un resumen de la ronda.</li>
-        <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño paga por acción lo que se haya elegido (200 recomendado, 500, 1.000 o lo que baje). Si no tiene dinero, vende primero esas acciones a 100 y después las demás.</li>
+        <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño elige: <b>pagar</b> por acción lo que se haya elegido (200 recomendado, 500, 1.000 o lo que baje) y quedarse las acciones, o <b>entregar</b> sus acciones de esa empresa sin pagar nada. Nunca las dos cosas. Si paga y no le llega el efectivo, se venden otras acciones suyas, las más baratas primero.</li>
         <li><b>Techo:</b> lo que una acción suba por encima de 2.500 lo cobras por cada acción que tengas.</li>
         <li>Gana quien tenga más dinero sumando el valor de sus acciones.</li>
       </ul><button class="primary" id="ok">Entendido</button></div>`, { center: true });
@@ -491,6 +491,7 @@
         }
         E.playCard(G, picks);
         save();
+        if ((G.floorPending || []).length) await settleFloor(G.lastPlay.events);
       }
       // 3) Resultado de la carta y paso al siguiente jugador
       if (G.phase === 'played') {
@@ -511,6 +512,7 @@
         display = G.companies.map((c) => c.price);
         const r = E.endTurn(G);
         save();
+        if ((G.floorPending || []).length) await settleFloor(r.roundEvents);
         if (r.roundEnd) {
           setPanel(() => '');
           if (ON && ON.host) { ON.ui = { roundEnd: { seq: G.round, r } }; pushState(); }
@@ -523,6 +525,40 @@
     save();
     if (ON && ON.host) pushState();
     renderFinal();
+  }
+
+  // ======================= SUELO: PAGAR O ENTREGAR =======================
+  // Cada dueño de una acción que cae por debajo de 100 elige qué hace. events: lista donde añadir el resultado.
+  async function settleFloor(events) {
+    while ((G.floorPending || []).length) {
+      const item = G.floorPending[0];
+      const p = G.players[item.pid];
+      G.floorAsk = { pid: p.id, key: `${G.cardsDrawn}-${G.round}-${p.id}-${item.ci}` };
+      save();
+      let choice;
+      if (p.isBot) choice = E.autoFloorChoice(G, item);
+      else if (!isMine(p)) choice = (await remoteWait(p, 'floor')) || E.autoFloorChoice(G, G.floorPending[0]);
+      else choice = await askFloor(p, item);
+      events.push(...E.resolveFloor(G, 0, choice));
+      G.floorAsk = null;
+      save();
+    }
+  }
+  function askFloor(p, item) {
+    const c = G.companies[item.ci];
+    const canPay = E.canPayFloor(G, item);
+    const short = Math.max(0, item.debt - p.cash);
+    return new Promise((resolve) => {
+      openSheet(`<div class="card floorask"><div class="kind">📉 ${c.short} toca suelo</div><h3>${esc(p.name)}, ¿qué haces con ${item.q === 1 ? 'tu acción' : `tus ${item.q} acciones`} de ${c.short}?</h3>
+        <p class="hint">${esc(c.name)} ha caído por debajo de 100. Hay que pagar ${fmt(item.perShare)} € por acción o entregarlas. Tu dinero: <b>${fmt(p.cash)} €</b>.</p>
+        <button class="primary opt" id="fpay" ${canPay ? '' : 'disabled'}>💸 Pagar ${fmt(item.debt)} € y quedármelas
+          <small>${!canPay ? 'No te llega ni vendiendo tus otras acciones.' : short ? `Te faltan ${fmt(short)} €: se venden otras acciones tuyas, las más baratas primero.` : `Te las quedas (ahora a 100) por si rebotan.`}</small></button>
+        <button class="secondary opt" id="fgive">🏳️ Entregar ${item.q === 1 ? 'mi acción' : `mis ${item.q} acciones`} y no pagar nada
+          <small>Pierdes esas acciones (ahora valen ${fmt(item.q * c.price)} €), pero no pagas.</small></button>
+      </div>`, { center: true });
+      document.getElementById('fpay').onclick = () => { closeSheet(); resolve('pay'); };
+      document.getElementById('fgive').onclick = () => { closeSheet(); resolve('surrender'); };
+    });
   }
 
   // ======================= SUBASTA =======================
@@ -935,6 +971,13 @@
       let key = null; let amt = 0;
       if (ev.type === 'payout' || ev.type === 'dividend') { key = 'c' + ev.ci; amt = ev.amount; }
       else if (ev.type === 'penalty') { key = 'c' + ev.ci; amt = -ev.amount; }
+      else if (ev.type === 'surrender') {
+        const k2 = colOf('c' + ev.ci);
+        const r = rows.get(ev.pid) || { pid: ev.pid, cells: {}, total: 0, notes: [], text: {} };
+        r.text = r.text || {}; r.text[k2] = `entrega ${ev.qty}`;
+        rows.set(ev.pid, r);
+        continue;
+      }
       else if (ev.type === 'tax' && ev.amount > 0) { key = 'tax'; amt = -ev.amount; }
       else if (ev.type === 'bonus') { key = 'bonus'; amt = ev.amount; }
       else if (ev.type === 'rescue') { key = 'rescue'; amt = ev.amount; }
@@ -953,6 +996,7 @@
       r.total += amt;
       if (ev.type === 'penalty' && (ev.sold || []).length) r.notes.push('vende ' + ev.sold.map((x) => `${x.qty} ${G.companies[x.ci].short}`).join(', '));
       if (ev.type === 'penalty' && ev.forgiven) r.notes.push(`se le perdonan ${fmt(ev.forgiven)} €`);
+      if (ev.type === 'penalty' && ev.kept) r.notes.push(`paga y se queda sus ${ev.kept} ${G.companies[ev.ci].short}`);
       rows.set(ev.pid, r);
     }
     cols.sort((a, b) => (a[0] === 'c' ? +a.slice(1) : 99) - (b[0] === 'c' ? +b.slice(1) : 99));
@@ -963,13 +1007,13 @@
     const { cols, rows } = moneyRows(events);
     if (!rows.length) return '';
     const head = (k) => ({ tax: '🏛', bonus: '🎁', rescue: '🛟 Rescate', sue: '⚖️', auction: '🔨', raid: '⚔️ OPA' })[k] || chipSmall(+k.slice(1));
-    const anyNeg = rows.some((r) => r.total < 0), anyPos = rows.some((r) => r.total > 0);
-    return `<div class="cashbox">
+    const anyNeg = rows.some((r) => r.total < 0 || (r.text && Object.keys(r.text).length)), anyPos = rows.some((r) => r.total > 0);
+    return `<div class="cashbox ${cols.length > 3 ? 'dense' : ''}">
       <div class="cashbox-t">${title || (anyPos && !anyNeg ? '💰 Cobran' : anyNeg && !anyPos ? '💸 Pagan' : '💰 Cobros y pagos')}${!title && cols.length === 1 ? ' ' + head(cols[0]) : ''}</div>
-      <table>${cols.length > 1 ? `<thead><tr><th></th>${cols.map((k) => `<th>${head(k)}</th>`).join('')}<th>Total</th></tr></thead>` : ''}
+      <div class="cbscroll"><table>${cols.length > 1 ? `<thead><tr><th></th>${cols.map((k) => `<th>${head(k)}</th>`).join('')}<th>Total</th></tr></thead>` : ''}
       <tbody>${rows.map((r) => `<tr><td class="pn">${esc(G.players[r.pid].name)}${r.notes.length ? `<small>${esc(r.notes.join(' · '))}</small>` : ''}</td>
-        ${cols.map((k) => `<td class="${(r.cells[k] || 0) > 0 ? 'up' : (r.cells[k] || 0) < 0 ? 'down' : 'zero'}">${r.cells[k] ? signed(r.cells[k]) : '·'}</td>`).join('')}
-        ${cols.length > 1 ? `<td class="tot ${r.total > 0 ? 'up' : 'down'}">${signed(r.total)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+        ${cols.map((k) => r.text && r.text[k] && !r.cells[k] ? `<td class="down sur">${r.text[k]}</td>` : `<td class="${(r.cells[k] || 0) > 0 ? 'up' : (r.cells[k] || 0) < 0 ? 'down' : 'zero'}">${r.cells[k] ? signed(r.cells[k]) : '·'}</td>`).join('')}
+        ${cols.length > 1 ? `<td class="tot ${r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'zero'}">${r.total ? signed(r.total) : '0'}</td>` : ''}</tr>`).join('')}</tbody></table></div>${cols.length > 3 ? '<div class="cbhint">Desliza la tabla para ver todo ↔</div>' : ''}</div>`;
   }
   // Ventana flotante con el dinero de la carta del turno (se cierra al tocarla o al pasar de turno).
   let popKey = null;
@@ -991,7 +1035,8 @@
     const pay = (events || []).find((e) => e.type === 'payout');
     const pen = (events || []).find((e) => e.type === 'penalty');
     if (pay && !pen) return `💰 ¡Techo de ${G.companies[pay.ci].short}! Cobran`;
-    if (pen && !pay) return `💸 ¡${G.companies[pen.ci].short} toca suelo! Pagan`;
+    const sur = (events || []).find((e) => e.type === 'surrender');
+    if ((pen || sur) && !pay) return `📉 ¡${G.companies[(pen || sur).ci].short} toca suelo!`;
     return null;
   }
 
@@ -1214,6 +1259,7 @@
     }
     if (pa.kind === 'next' && a.t === 'next') finishPending();
     if (pa.kind === 'bid' && a.t === 'bid') finishPending(Math.max(0, +a.amount || 0));
+    if (pa.kind === 'floor' && a.t === 'floor' && (a.choice === 'pay' || a.choice === 'surrender')) finishPending(a.choice);
   }
   function finishPending(v) {
     const pa = ON && ON.pendingAct;
@@ -1228,6 +1274,7 @@
       ON.pendingAct = { pid: p.id, kind, res, since: Date.now(), awaySince: null };
       ON.deadline = kind === 'next' ? null : Date.now() + TURN_MS;
       if (kind === 'bid') setPanel(() => waitingPanel(G.players[G.auctionTurn]));
+      else if (kind === 'floor') setPanel(() => waitingPanel(p));
       else if (kind !== 'next') setPanel(() => waitingPanel(p));
       save();
     });
@@ -1258,6 +1305,7 @@
         finishPending();
       } else if (pa.kind === 'picks') finishPending(Bots.choosePicks(G, G.current));
       else if (pa.kind === 'bid') finishPending(0);
+      else if (pa.kind === 'floor') finishPending(E.autoFloorChoice(G, G.floorPending[0]));
       else if (gone) finishPending();
     }, 1000);
   }
@@ -1403,6 +1451,15 @@
     }
     const au = ON.ui && ON.ui.auction;
     if (au && au.seq !== ON.auctionSeen) { ON.auctionSeen = au.seq; showAuctionResult(au.res); }
+    if (G.floorAsk && (G.floorPending || []).length) {
+      const fp = G.players[G.floorAsk.pid];
+      if (isMine(fp) && ON.floorSent !== G.floorAsk.key) {
+        ON.floorSent = G.floorAsk.key;
+        askFloor(fp, G.floorPending[0]).then((choice) => netSend({ t: 'act', device: myDevice, a: { t: 'floor', choice } }));
+      }
+      setPanel(() => waitingPanel(fp));
+      return;
+    }
     if (G.auction && G.auctionTurn !== null && G.auctionTurn !== undefined) {
       const bp = G.players[G.auctionTurn];
       if (isMine(bp) && ON.bidSent !== G.round + ':' + bp.id) {
@@ -1460,7 +1517,7 @@
     return `<div class="turnbox">${steps(stepNo)}
       <div class="bigturn">${p.isBot ? '🤖' : '🙂'} Juega <b>${esc(p.name)}</b></div>
       ${G.turnOps && G.turnOps.length ? `<div class="ops">${esc(opsText(G.turnOps))}</div>` : ''}
-      <p class="hint">${G.auction ? 'Está pujando en la subasta (puja secreta)…' : p.isBot ? 'El bot está jugando…' : away ? 'Se ha desconectado: si no vuelve, juega un bot por él.' : G.phase === 'card' ? 'Está eligiendo las acciones de la carta…' : 'Está comprando y vendiendo en su móvil…'}
+      <p class="hint">${G.floorAsk ? 'Está decidiendo si paga el suelo o entrega sus acciones…' : G.auction ? 'Está pujando en la subasta (puja secreta)…' : p.isBot ? 'El bot está jugando…' : away ? 'Se ha desconectado: si no vuelve, juega un bot por él.' : G.phase === 'card' ? 'Está eligiendo las acciones de la carta…' : 'Está comprando y vendiendo en su móvil…'}
         ${remote || (ON && !ON.host && !p.isBot) ? ' <b id="cd"></b>' : ''}</p>
       ${ON && !ON.host ? '<p class="hint neg hidden" id="hostaway">El anfitrión se ha desconectado. Esperando a que vuelva…</p>' : ''}
     </div>`;

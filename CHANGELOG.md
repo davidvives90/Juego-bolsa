@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.13.0
+
+- **Suelo sin doble castigo.** Cuando una acción cae por debajo de 100, cada dueño elige:
+  - 💸 **Pagar** lo que toque por acción (200, 500, 1.000 o lo que baje) y **quedarse las acciones**. Si no le llega el efectivo, se venden otras acciones suyas, las más baratas primero.
+  - 🏳️ **Entregar** sus acciones de esa empresa y **no pagar nada**.
+  Nunca las dos cosas. Si no puede pagar ni vendiendo todo, solo puede entregarlas. Los bots eligen lo que más les compensa, y online cada uno decide en su móvil (si no contesta a tiempo, decide la app por él).
+- **Cuadros de dinero que se ven enteros:** con muchas empresas la tabla se desliza de lado, con el nombre del jugador y el total siempre fijos a los lados, y no se sale de la pantalla.
+
 ## 0.12.0
 
 - **Modos de juego** al principio del inicio, para que todo sea más fácil de entender:

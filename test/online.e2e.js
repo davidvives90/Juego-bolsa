@@ -35,6 +35,7 @@ const BASE = process.argv[3] || 'http://127.0.0.1:8765/index.html?net=local';
     let acted = false;
     for (const [nm, P] of [['h', H], ['v', V]]) {
       if (P.isClosed()) continue;
+      if (await P.$('#sheet:not(.hidden) #fgive')) { if (!shots.floor) { await P.screenshot({ path: `${OUT}/8-floor-${nm}.png` }); shots.floor = 1; } await tap(P, (await P.$('#fpay:not([disabled])')) && Math.random() < 0.5 ? '#fpay' : '#fgive'); acted = true; continue; }
       if (!(await P.$('#sheet:not(.hidden) #go')) && await P.$('#sheet:not(.hidden) #pass')) { await tap(P, '#sheet #pass'); acted = true; continue; }
       if (await P.$('#sheet:not(.hidden) #go')) { await tap(P, '#sheet #go'); acted = true; continue; }
       if (await P.$('#sheet:not(.hidden) .card #ok')) {

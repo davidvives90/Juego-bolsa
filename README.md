@@ -22,9 +22,9 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
   «todas las demás» (tres puntos) baja todas menos la que nombra la carta.
 - Las empresas que nombra una carta se asignan al girarla, así el mazo sirve para cualquier número de empresas.
 - Cuando todos han jugado, sale una **carta de mercado** (se puede desactivar): dividendos, lunes negro, Hacienda, crisis de deuda…
-- **Suelo:** si una acción tendría que bajar de 100, se queda en 100 y cada dueño paga por acción lo que se elija al
-  empezar: 200 (recomendado), 500, 1.000 o «lo que baje» por debajo de 100. Si no tiene dinero, vende primero a 100 las
-  acciones de esa empresa y después las demás al precio del tablero; si ni así llega, paga lo que puede.
+- **Suelo:** si una acción tendría que bajar de 100, se queda en 100 y cada dueño elige: pagar por acción lo que se elija
+  al empezar (200 recomendado, 500, 1.000 o «lo que baje») y quedarse las acciones, o entregar esas acciones sin pagar.
+  Si paga y le falta efectivo, se venden otras acciones suyas (las más baratas primero).
 - **Techo:** si una acción tendría que pasar de 2.500, se queda en 2.500 y cada dueño cobra el exceso por acción
   (por ejemplo, ×2 estando en 2.500 paga 2.500 por acción).
 - Los precios resultantes de ×2, ÷2, etc. se redondean a la casilla de 100 más cercana. El dinero va siempre de 100 en 100

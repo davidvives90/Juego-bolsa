@@ -15,12 +15,15 @@
     const sim = clone(state);
     sim.players = [{ id: 0, name: 'sim', cash: 1e12, shares: sim.companies.map(() => 1) }];
     const before = sim.companies.map((c) => c.price);
+    sim.floorPending = [];
     const events = E.applyEffects(sim, card, picks);
     const delta = sim.companies.map((c, i) => c.price - before[i]);
     for (const ev of events) {
       if (ev.type === 'payout' || ev.type === 'dividend') delta[ev.ci] += ev.perShare;
-      if (ev.type === 'penalty') delta[ev.ci] -= ev.perShare;
     }
+    // En el suelo se elige lo que menos cuesta: pagar o entregar la acción (que vale 100)
+    for (const f of sim.floorPending || []) delta[f.ci] -= Math.min(f.perShare, sim.companies[f.ci].price);
+    sim.floorPending = [];
     return delta;
   }
 
@@ -142,6 +145,7 @@
         const sim = clone(state);
         const before = sim.players.map((p) => E.wealth(sim, p));
         E.applyEffects(sim, card, picks);
+        E.resolveAllFloor(sim);
         const after = sim.players.map((p) => E.wealth(sim, p));
         const mine = after[pid] - before[pid];
         const others = sim.players.filter((p) => p.id !== pid).map((p) => after[p.id] - before[p.id]);
