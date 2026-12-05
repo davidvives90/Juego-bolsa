@@ -336,3 +336,18 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; }
 .tcard .pickgrid button:disabled { opacity: .25; filter: grayscale(1); }
 .tcard .pickgrid:has(button.on) button:not(.on):not(:disabled) { opacity: .6; }
 .matrix td { border-radius: 0; }
+
+/* v0.8: información privilegiada, récords, compartir */
+.peekbtn { justify-self: end; background: var(--card, #fff); border: 1.5px solid var(--gold, #c9a227); border-radius: 999px; padding: 4px 10px; font-weight: 700; color: inherit; }
+.peeklist { margin: 6px 0 10px; padding-left: 22px; text-align: left; }
+.peeklist li { margin: 6px 0; line-height: 1.5; }
+.peeklist .pk { display: inline-block; margin: 2px 6px 2px 0; font-size: 0.9em; white-space: nowrap; }
+.peeklist .pk.up { color: #1d7a46; }
+.peeklist .pk.down { color: #b3261e; }
+.choose.small { font-size: 0.8em; padding: 1px 6px; border-radius: 6px; border: 1px dashed currentColor; }
+.hello { text-align: center; margin: 4px 0 12px; font-weight: 600; }
+.bestbox { background: rgba(201,162,39,.14); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; text-align: center; line-height: 1.5; }
+table.stats { width: 100%; border-collapse: collapse; font-size: 0.9em; margin-bottom: 10px; }
+table.stats th, table.stats td { padding: 6px 4px; text-align: right; border-bottom: 1px solid rgba(0,0,0,.08); }
+table.stats th:first-child, table.stats td:first-child { text-align: left; font-weight: 600; }
+button.whats { background: #25d366; border-color: #25d366; color: #fff; }

@@ -2,7 +2,7 @@
 (function () {
   const E = window.BolsaEngine;
   const Bots = window.BolsaBots;
-  const SAVE_KEY = 'bolsa.partida.v3';
+  const SAVE_KEY = 'bolsa.partida.v4';
   const CFG_KEY = 'bolsa.config.v1';
   const app = document.getElementById('app');
   const sheet = document.getElementById('sheet');
@@ -24,6 +24,81 @@
     toastEl.classList.remove('hidden');
     clearTimeout(toast.t);
     toast.t = setTimeout(() => toastEl.classList.add('hidden'), ms);
+  }
+
+  // ======================= ESTADÍSTICAS (solo en este móvil) =======================
+  const STATS_KEY = 'bolsa.stats.v1';
+  const loadStats = () => { try { return JSON.parse(localStorage.getItem(STATS_KEY)) || null; } catch (e) { return null; } };
+  function getStats() {
+    return Object.assign({ players: {}, best: null, games: [], total: 0 }, loadStats() || {});
+  }
+  function recordGame() {
+    if (!G || G.statsSaved) return;
+    const st = getStats();
+    const rk = E.ranking(G);
+    const date = new Date().toISOString();
+    rk.forEach((r, pos) => {
+      const pl = G.players[r.id];
+      if (pl.isBot) return;
+      const ps = st.players[pl.name] || (st.players[pl.name] = { played: 0, won: 0, best: 0, sum: 0, podiums: 0 });
+      ps.played += 1;
+      if (pos === 0) ps.won += 1;
+      if (pos < 3) ps.podiums += 1;
+      ps.sum += r.wealth;
+      ps.best = Math.max(ps.best, r.wealth);
+      ps.last = date;
+      if (!st.best || r.wealth > st.best.value) st.best = { name: pl.name, value: r.wealth, date };
+    });
+    st.total += 1;
+    st.games.unshift({ date, rounds: G.round - 1, companies: G.companies.length, ranking: rk.map((r) => ({ name: r.name, wealth: r.wealth, bot: G.players[r.id].isBot })) });
+    st.games = st.games.slice(0, 20);
+    localStorage.setItem(STATS_KEY, JSON.stringify(st));
+    G.statsSaved = true;
+    save();
+  }
+  const fmtDate = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+
+  function showStats() {
+    const st = getStats();
+    const names = Object.keys(st.players).sort((a, b) => st.players[b].won - st.players[a].won || st.players[b].played - st.players[a].played);
+    openSheet(`<div class="card"><div class="kind">Guardado en este móvil</div><h3>Récords</h3>
+      ${st.best ? `<div class="bestbox">🏆 Mayor fortuna: <b>${fmt(st.best.value)} €</b><br>${esc(st.best.name)} · ${fmtDate(st.best.date)}</div>` : '<p>Aún no hay partidas terminadas.</p>'}
+      ${names.length ? `<h4>Jugadores</h4><table class="stats"><tr><th></th><th>Partidas</th><th>Ganadas</th><th>Mejor</th><th>Media</th></tr>
+        ${names.map((n) => { const p = st.players[n]; return `<tr><td>${esc(n)}</td><td>${p.played}</td><td>${p.won} <small>(${Math.round((p.won / p.played) * 100)} %)</small></td><td>${fmt(p.best)}</td><td>${fmt(Math.round(p.sum / p.played / 100) * 100)}</td></tr>`; }).join('')}</table>` : ''}
+      ${st.games.length ? `<h4>Últimas partidas</h4><div class="ranklist">${st.games.slice(0, 8).map((g) => `<div><span>${fmtDate(g.date)} · ${g.rounds} rondas</span><b>🏆 ${esc(g.ranking[0].name)}</b></div>`).join('')}</div>` : ''}
+      <div class="stack" style="margin-top:12px">
+        <button class="primary" id="ok">Cerrar</button>
+        ${st.total ? '<button class="secondary danger" id="wipe">Borrar estadísticas</button>' : ''}
+      </div></div>`, { center: true });
+    document.getElementById('ok').onclick = closeSheet;
+    const wipe = document.getElementById('wipe');
+    if (wipe) wipe.onclick = () => {
+      if (wipe.dataset.sure) { localStorage.removeItem(STATS_KEY); closeSheet(); toast('Estadísticas borradas'); return; }
+      wipe.dataset.sure = '1'; wipe.textContent = '¿Seguro? Toca otra vez para borrar';
+    };
+  }
+
+  // Resumen de la partida para compartir (WhatsApp u otras apps)
+  function shareText() {
+    const rk = E.ranking(G);
+    const medals = ['🥇', '🥈', '🥉'];
+    return [
+      `📈 *La Bolsa* · partida de ${G.round - 1} rondas con ${G.companies.length} empresas`,
+      '',
+      ...rk.map((r, i) => `${medals[i] || `${i + 1}.`} ${r.name}${G.players[r.id].isBot ? ' 🤖' : ''}: ${fmt(r.wealth)} €`),
+      '',
+      'Cotizaciones finales: ' + G.companies.map((c) => `${c.short} ${fmt(c.price)}`).join(' · '),
+      '',
+      `¿Quién se atreve con la revancha? 🎲`,
+    ].join('\n');
+  }
+  function shareWhatsApp() {
+    const text = shareText();
+    window.location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  }
+  async function copyShare() {
+    try { await navigator.clipboard.writeText(shareText()); toast('Resumen copiado'); }
+    catch (e) { toast('No se ha podido copiar'); }
   }
 
   // ======================= CONFIGURACIÓN =======================
@@ -49,16 +124,25 @@
   let step = 1; // cantidad por pulsación: 1, 5, 10 o 'all'
   const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
 
+  function greeting() {
+    const me = cfg.players.find((p) => p.type === 'human');
+    if (!me || !me.name) return '';
+    const ps = getStats().players[me.name.trim()];
+    if (!ps) return `<p class="hello">Hola, ${esc(me.name)} 👋</p>`;
+    return `<p class="hello">Hola, ${esc(me.name)} 👋 · ${ps.won} de ${ps.played} partidas ganadas</p>`;
+  }
+
   function renderSetup() {
     stopTimer();
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { saved = null; }
-    const canResume = saved && saved.phase !== 'ended' && saved.version === 3;
+    const canResume = saved && saved.phase !== 'ended' && saved.version === 4;
     const seg = (name, opts, val) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     app.innerHTML = `
       <div class="setup">
         <h1 class="logo">La Bolsa</h1>
         <p class="tagline">Compra, vende y aguanta el lunes negro.</p>
+        ${greeting()}
         ${canResume ? `<button class="primary" id="resume">Continuar partida (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
         <div class="panel">
           <h2>Jugadores</h2>
@@ -105,6 +189,7 @@
         </div>
         <button class="primary" id="start">Empezar partida</button>
         <button class="secondary" id="howto">Cómo se juega</button>
+        <button class="secondary" id="stats">🏆 Récords y estadísticas</button>
       </div>`;
 
     app.querySelectorAll('.pname').forEach((el) => el.addEventListener('input', () => { cfg.players[el.dataset.i].name = el.value; storeCfg(); }));
@@ -124,6 +209,7 @@
     })));
     document.getElementById('start').onclick = startGame;
     document.getElementById('howto').onclick = showHowTo;
+    document.getElementById('stats').onclick = showStats;
     const resume = document.getElementById('resume');
     if (resume) resume.onclick = () => { G = saved; runGame(); };
   }
@@ -281,7 +367,7 @@
         <div class="topbar">
           <button id="menu" aria-label="Menú">☰</button>
           <div class="who">${progress} · ${p.isBot ? '🤖' : '🙂'} ${esc(p.name)}</div>
-          <div></div>
+          ${peekLeft().length ? `<button id="peek" class="peekbtn" aria-label="Próximas cartas">👁 ${peekLeft().length}</button>` : '<div></div>'}
         </div>
         <div class="board ${n > 7 ? 'dense' : ''}">
           <div></div>
@@ -294,8 +380,30 @@
         <div class="panel-area">${panel ? panel.html() : ''}</div>
       </div>`;
     document.getElementById('menu').onclick = showMenu;
+    const pk = document.getElementById('peek');
+    if (pk) pk.onclick = showPeek;
     app.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => showPortfolio(G.players[+b.dataset.pl])));
     if (panel) panel.bind();
+  }
+
+  // Información privilegiada: cartas que se enseñaron y aún no han salido.
+  function peekLeft() {
+    if (!G.peek) return [];
+    const gone = G.cardsDrawn - G.peek.at;
+    return G.peek.cards.slice(Math.max(0, gone));
+  }
+  function peekList(cards) {
+    return `<ol class="peeklist">${cards.map((c) => `<li><b>${esc(c.title)}</b><br>${c.items.map((it) => {
+      const o = itemOp(it);
+      const t = it.choose ? '<span class="choose small">a elegir</span>' : it.ci !== null && it.ci !== undefined ? chipSmall(it.ci) : `<i>${esc(it.groupLabel || '')}</i>`;
+      return `<span class="pk ${o.cls}">${o.ico} ${o.txt.replace(/^(Sube|Baja) /, '')} ${t}</span>`;
+    }).join(' ')}</li>`).join('')}</ol>`;
+  }
+  const chipSmall = (ci) => { const c = G.companies[ci]; return `<span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span>`; };
+  function showPeek() {
+    openSheet(`<div class="card"><div class="kind">Información privilegiada</div><h3>Próximas cartas</h3>
+      ${peekList(peekLeft())}<button class="primary" id="ok">Cerrar</button></div>`, { center: true });
+    document.getElementById('ok').onclick = closeSheet;
   }
 
   // Tabla con las acciones y el dinero de todos los jugadores.
@@ -350,6 +458,7 @@
       case 'dividendPct': return { cls: 'up', ico: '💰', txt: `Pagan el ${it.value} % de su precio por acción` };
       case 'tax': return { cls: 'down', ico: '🏛', txt: `Cada jugador paga el ${it.value} % de su dinero` };
       case 'bonus': return { cls: 'up', ico: '🎁', txt: `Cada jugador recibe ${fmt(it.value)} €` };
+      case 'peek': return { cls: '', ico: '👁', txt: `Todos veis las próximas ${it.value} cartas` };
       default: return { cls: '', ico: '•', txt: it.text };
     }
   }
@@ -562,10 +671,13 @@
   function showRoundEnd(r) {
     const sm = r.roundSummary;
     const rk = E.ranking(G);
+    const peekEv = (r.roundEvents || []).find((e) => e.type === 'peek');
+    if (peekEv) { G.peek = { at: G.cardsDrawn, cards: peekEv.cards }; save(); }
     return new Promise((resolve) => {
       openSheet(`<div class="card roundend">
         <div class="kind">Fin de la ronda ${sm.round}</div>
         ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado' }) + listOf(eventLines(r.roundEvents)) : ''}
+        ${peekEv ? `<h4>👁 Las próximas ${peekEv.cards.length} cartas</h4>${peekList(peekEv.cards)}<p class="hint">Puedes volver a verlas con el botón 👁 de arriba.</p>` : ''}
         <h4>Así quedan las acciones</h4>
         <div class="pricegrid">${G.companies.map((c, ci) => {
           const d = sm.end[ci] - sm.start[ci];
@@ -633,9 +745,16 @@
       <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
         <line x1="10" x2="${W - 10}" y1="${y(1000)}" y2="${y(1000)}" stroke="rgba(232,183,74,.4)" stroke-dasharray="4 4"/>${paths}</svg>
       <div class="legend">${G.companies.map((c) => `<span><i style="background:${c.color}"></i>${c.short} ${fmt(c.price)}</span>`).join('')}</div>
+      <button class="primary whats" id="share">Compartir por WhatsApp</button>
+      <button class="secondary" id="copy">Copiar resumen</button>
       <button class="primary" id="again">Jugar otra vez</button>
+      <button class="secondary" id="stats2">🏆 Récords</button>
       <button class="secondary" id="home">Menú principal</button>
     </div>`;
+    recordGame();
+    document.getElementById('share').onclick = shareWhatsApp;
+    document.getElementById('copy').onclick = copyShare;
+    document.getElementById('stats2').onclick = showStats;
     document.getElementById('again').onclick = startGame;
     document.getElementById('home').onclick = () => { localStorage.removeItem(SAVE_KEY); renderSetup(); };
   }

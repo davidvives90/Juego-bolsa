@@ -55,9 +55,19 @@
   function eligibleTurnCards(n) {
     return Cards.TURN_CARDS.map((c, i) => i).filter((i) => isEligible(Cards.TURN_CARDS[i], n));
   }
+  // Mazo de tirada: cada entrada lleva ya asignadas sus empresas, para que la
+  // "información privilegiada" pueda enseñar las próximas cartas tal y como saldrán.
   function shuffledEligible(state) {
     const ids = eligibleTurnCards(state.companies.length);
-    return shuffled(state, ids.length).map((k) => ids[k]);
+    return shuffled(state, ids.length).map((k) => ({ idx: ids[k], map: randomMap(state, Cards.TURN_CARDS[ids[k]]) }));
+  }
+  function ensureDeck(state, n) {
+    while (state.turnDeck.length < n) state.turnDeck = state.turnDeck.concat(shuffledEligible(state));
+  }
+  // Próximas n cartas de tirada (sin sacarlas del mazo).
+  function peekTurnCards(state, n) {
+    ensureDeck(state, n);
+    return state.turnDeck.slice(0, n).map((e) => describe(state, concretize(Cards.TURN_CARDS[e.idx], e.map), 'turn'));
   }
   function randomMap(state, card) {
     const k = numericTargets(card).length;
@@ -87,7 +97,7 @@
       players = players.slice(starter).concat(players.slice(0, starter));
     }
     const state = {
-      version: 3,
+      version: 4,
       starterIndex: starter, // posición del sorteado en la lista original
       settings: s,
       rng: seedValue,
@@ -322,10 +332,14 @@
     for (const e of card.effects) {
       if (e.op === 'tax') {
         for (const p of state.players) {
-          const amount = Math.floor((p.cash * e.value) / 100 / 10) * 10;
+          const amount = Math.floor((p.cash * e.value) / 100 / STEP) * STEP; // siempre múltiplo de 100
           p.cash -= amount;
           events.push({ type: 'tax', pid: p.id, amount });
         }
+        continue;
+      }
+      if (e.op === 'peek') {
+        events.push({ type: 'peek', cards: peekTurnCards(state, e.value) });
         continue;
       }
       if (e.op === 'bonus') {
@@ -351,7 +365,8 @@
           }
           case 'dividend':
           case 'dividendPct': {
-            const perShare = e.op === 'dividend' ? e.value : Math.round((price * e.value) / 100);
+            // siempre múltiplos de 100 (mínimo 100 por acción)
+            const perShare = e.op === 'dividend' ? e.value : Math.max(STEP, Math.round((price * e.value) / 100 / STEP) * STEP);
             for (const p of state.players) {
               if (p.shares[ci] > 0) {
                 const amount = perShare * p.shares[ci];
@@ -383,10 +398,11 @@
    *   'played' -> endTurn(): pasa al siguiente jugador (y al cerrar la ronda sale la carta de mercado). */
   function startTurn(state) {
     if (state.phase !== 'trade') throw new Error('Ahora no se puede girar carta');
-    if (state.turnDeck.length === 0) state.turnDeck = shuffledEligible(state);
-    const idx = state.turnDeck.shift();
+    ensureDeck(state, 1);
+    const entry = state.turnDeck.shift();
+    const idx = entry.idx;
     state.cardsDrawn += 1;
-    state.pending = { deck: 'turn', idx, chooser: state.current, map: randomMap(state, Cards.TURN_CARDS[idx]) };
+    state.pending = { deck: 'turn', idx, chooser: state.current, map: entry.map };
     state.phase = 'card';
     if (!state.roundStart) state.roundStart = state.companies.map((c) => c.price);
     return pendingCard(state);
@@ -495,6 +511,7 @@
       case 'dividendPct': return `${t} ${plural ? 'pagan' : 'paga'} el ${e.value} % de su precio por acción`;
       case 'tax': return `cada jugador paga el ${e.value} % de su efectivo`;
       case 'bonus': return `cada jugador recibe ${fmt(e.value)}`;
+      case 'peek': return `se enseñan las próximas ${e.value} cartas que se van a girar`;
       default: return '';
     }
   }
@@ -519,7 +536,7 @@
 
   const api = {
     MIN_PRICE, MAX_PRICE, STEP, CELLS, DEFAULT_SETTINGS,
-    createGame, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
+    createGame, peekTurnCards, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
     applyEffects, describe, currentCard, eligibleTurnCards, concretize, randomMap, isTimeUp, fmt, nextRandom, Cards,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

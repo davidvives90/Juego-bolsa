@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.8.0
+
+- El dinero va siempre de 100 en 100: dividendos, Hacienda y pagos se redondean a 100 (nunca 50 o 90 €).
+- Más decisión de los jugadores: 63 de las 74 cartas de tirada (85 %) tienen al menos una elección, para subir, bajar o las dos cosas.
+- Nueva carta de fin de ronda «Información privilegiada»: enseña las próximas 5 cartas que se van a girar. Se pueden volver a ver durante la partida con el botón 👁 de arriba.
+- Al terminar la partida: botón «Compartir por WhatsApp» con la clasificación y las cotizaciones finales, y «Copiar resumen».
+- Récords y estadísticas guardados en el móvil, sin iniciar sesión: partidas jugadas y ganadas, mejor fortuna, media y últimas partidas. La app recuerda los nombres y te saluda con tus victorias.
+
 ## 0.7.0
 
 - Los botones del sistema de Android ya no tapan los de la app: la app deja libre la zona de los botones y de la barra de estado.

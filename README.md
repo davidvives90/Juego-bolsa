@@ -10,7 +10,7 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 
 **Sacar una versión nueva:** sube `version` en `package.json` y añade su sección `## X.Y.Z` en `CHANGELOG.md`.
 
-## Reglas (versión 0.6)
+## Reglas (versión 0.8)
 
 - De 4 a 10 empresas reales del IBEX 35 (Santander, Iberdrola, Telefónica, Repsol, Inditex, CaixaBank, BBVA, Ferrovial, Aena y Endesa), cada una de un color. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
 - Cada jugador empieza con 3.000 (se puede cambiar a 5.000 o 10.000).
@@ -27,7 +27,12 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
   acciones de esa empresa y después las demás al precio del tablero; si ni así llega, paga lo que puede.
 - **Techo:** si una acción tendría que pasar de 2.500, se queda en 2.500 y cada dueño cobra el exceso por acción
   (por ejemplo, ×2 estando en 2.500 paga 2.500 por acción).
-- Los precios resultantes de ×2, ÷2, etc. se redondean a la casilla de 100 más cercana.
+- Los precios resultantes de ×2, ÷2, etc. se redondean a la casilla de 100 más cercana. El dinero va siempre de 100 en 100
+  (dividendos, Hacienda y pagos se redondean a 100).
+- 63 de las 74 cartas de tirada (85 %) tienen al menos una elección del jugador (qué empresa sube o baja).
+- Carta de mercado «Información privilegiada»: enseña a todos las próximas 5 cartas; se pueden volver a ver con el botón 👁.
+- Al terminar se puede compartir el resumen por WhatsApp. La app guarda en el móvil, sin cuentas, los récords de cada
+  jugador (partidas jugadas y ganadas, mejor fortuna, media) y recuerda los nombres.
 - Se compran y venden tantas acciones como se quiera mientras haya dinero (botones de 1, 5, 10, 50 o todo).
 - La partida dura un número de rondas (5, 10, 15 o 20) o un tiempo (15, 30 o 60 minutos; al acabarse se cierra la ronda en curso).
   Una ronda = cada jugador juega su turno y sale la carta de fin de ronda.
@@ -37,7 +42,7 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 ## Estructura
 
 - `www/js/engine.js`: motor del juego, sin dependencias del navegador (servirá también para el modo online).
-- `www/js/cards.js`: mazos de cartas (74 de tirada, 30 de ellas con elección, y 14 de mercado de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
+- `www/js/cards.js`: mazos de cartas (74 de tirada, 63 de ellas con elección, y 15 de mercado de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
 - `www/js/bots.js`: bots *fácil* (al azar) y *normal* (calcula lo que espera ganar con las cartas posibles).
 - `www/js/ui.js`, `www/css/style.css`: interfaz.
 - `android/`: proyecto Android generado con Capacitor.

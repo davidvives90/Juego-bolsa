@@ -140,8 +140,43 @@ const ROUND_CARDS = [
     { title: 'Recuperación', effects: [add('bottom3', 800)] },
     { title: 'Normalización', text: 'Todas las acciones se acercan 500 a 1.000.', effects: [{ target: 'all', op: 'toward', value: 500 }] },
     { title: 'Subvención', text: 'Cada jugador recibe 500.', effects: [{ op: 'bonus', value: 500 }] },
+    { title: 'Información privilegiada', text: 'Se enseñan las próximas 5 cartas que se van a girar.', effects: [{ op: 'peek', value: 5 }] },
     { title: 'Mercado alcista', text: 'Todas las acciones se multiplican por 1,5.', effects: [mul('all', 1.5)] },
   ];
+
+  // --- Más influencia de los jugadores (v0.8): al menos el 80 % de las cartas de tirada tienen elección ---
+  // A las cartas fijas se les convierte un movimiento en «Elige» (alternando subidas y bajadas) y, si mueven
+  // 4 o más empresas, dos movimientos (uno que sube y otro que baja). Se dejan fijas unas pocas para variar.
+  const KEEP_FIXED = new Set(['Escalera', 'Escalera inversa', 'Rotación de sectores', 'Rotación inversa', 'Día tranquilo', 'Vaivén']);
+  const fmtN = (n) => Math.abs(n).toLocaleString('es-ES');
+  function choiceLabel(e, first) {
+    const which = first ? 'la acción' : 'otra acción';
+    if (e.op === 'add') return `Elige ${which} que ${e.value > 0 ? 'sube' : 'baja'} ${fmtN(e.value)}`;
+    if (e.op === 'mul') return `Elige ${which} que se multiplica ×${String(e.value).replace('.', ',')}`;
+    if (e.op === 'div') return `Elige ${which} que se divide ÷${e.value}`;
+    if (e.op === 'set') return `Elige ${which} que vuelve a ${fmtN(e.value)}`;
+    return `Elige ${which}`;
+  }
+  const isUp = (e) => (e.op === 'add' && e.value > 0) || e.op === 'mul';
+  const isDown = (e) => (e.op === 'add' && e.value < 0) || e.op === 'div';
+  TURN_CARDS.forEach((card, i) => {
+    if (card.choices || KEEP_FIXED.has(card.title)) return;
+    const numeric = card.effects.filter((e) => typeof e.target === 'number');
+    if (!numeric.length) return;
+    const slots = [...new Set(numeric.map((e) => e.target))];
+    const pick = [];
+    const up = numeric.find(isUp), down = numeric.find(isDown);
+    const prefer = i % 2 === 0 ? [up, down] : [down, up];
+    if (prefer[0]) pick.push(prefer[0]); else if (prefer[1]) pick.push(prefer[1]); else pick.push(numeric[0]);
+    if (slots.length >= 4) { const other = prefer.find((x) => x && x.target !== pick[0].target); if (other) pick.push(other); }
+    card.choices = [];
+    pick.forEach((e, k) => {
+      const key = 'abcd'[k];
+      const slot = e.target;
+      card.choices.push({ key, label: choiceLabel(e, k === 0) });
+      card.effects = card.effects.map((x) => (x.target === slot ? { ...x, target: { choose: key } } : x));
+    });
+  });
 
   // Empresas reales del IBEX 35, cada una con un color claramente distinto.
   const COMPANIES = [

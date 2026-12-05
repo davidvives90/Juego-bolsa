@@ -31,8 +31,8 @@ test('número de empresas de 4 a 10', () => {
     assert.equal(s.companies.length, n);
     assert.equal(s.players[0].shares.length, n);
     assert.equal(new Set(s.companies.map((c) => c.color)).size, n, 'colores distintos');
-    for (const i of s.turnDeck) {
-      const card = E.concretize(E.Cards.TURN_CARDS[i], E.randomMap(s, E.Cards.TURN_CARDS[i]));
+    for (const entry of s.turnDeck) {
+      const card = E.concretize(E.Cards.TURN_CARDS[entry.idx], entry.map);
       for (const e of card.effects) if (typeof e.target === 'number') assert.ok(e.target < n);
     }
   }
@@ -231,5 +231,39 @@ test('"las más caras / baratas" no se solapan con pocas empresas', () => {
     assert.equal(new Set(moved).size, moved.length, `n=${n}`);
     const card = E.describe(s, { title: 't', effects: [{ target: 'top3', op: 'add', value: 700 }] }, 'round');
     assert.match(card.text, n < 6 ? /las 2 más caras suben/i : /las 3 más caras suben/i);
+  }
+});
+
+test('dinero siempre en múltiplos de 100 (dividendos %, Hacienda)', () => {
+  const s = mk();
+  s.companies.forEach((c, i) => (c.price = 300 + i * 400));
+  s.players[0].shares = [3, 2, 1, 1, 2, 3];
+  s.players[0].cash = 3170 - 70; // 3100
+  s.players[1].cash = 2950 + 50;
+  E.applyEffects(s, { effects: [{ target: 'all', op: 'dividendPct', value: 10 }] });
+  E.applyEffects(s, { effects: [{ op: 'tax', value: 10 }] });
+  for (const p of s.players) assert.equal(p.cash % 100, 0, `${p.name} ${p.cash}`);
+});
+
+test('al menos el 80 % de las cartas de tirada tienen elección', () => {
+  const T = E.Cards.TURN_CARDS;
+  assert.ok(T.filter((c) => c.choices && c.choices.length).length / T.length >= 0.8);
+});
+
+test('información privilegiada enseña las 5 próximas cartas tal y como saldrán', () => {
+  const s = E.createGame({ roundLimit: 20 }, [{ name: 'A' }, { name: 'B' }], 9, 0);
+  for (let k = 0; k < 3; k++) {
+    const ev = E.applyEffects(s, { effects: [{ op: 'peek', value: 5 }] });
+    const peek = ev[0].cards;
+    assert.equal(peek.length, 5);
+    for (const expected of peek) {
+      E.startTurn(s);
+      const got = E.pendingCard(s);
+      assert.equal(got.title, expected.title);
+      assert.deepEqual(got.items.map((i) => i.ci), expected.items.map((i) => i.ci));
+      const card = E.currentCard(s);
+      E.playCard(s, card.choices ? Bots.choosePicks(s, s.current) : null);
+      E.endTurn(s, 0);
+    }
   }
 });
