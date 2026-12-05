@@ -14,7 +14,8 @@
     startCash: 3000,
     startPrice: 1000,
     floorPay: 200,          // pago por acción si cae por debajo de 100: 200 (recomendado), 500, 1000 o 'drop' (lo que baje)
-    roundCards: true,       // carta de mercado al final de cada ronda (se puede quitar)
+    roundCards: true,
+    drawStarter: true,      // sortear quién empieza (el orden sigue siendo el de la mesa, empezando por el sorteado)       // carta de mercado al final de cada ronda (se puede quitar)
     mode: 'rounds',         // 'rounds' (número de rondas), 'time' (minutos, acaba al cerrar la ronda) o 'cards'
     roundLimit: 10,
     numCompanies: 6,        // empresas en el tablero (4 a 10)
@@ -77,10 +78,19 @@
 
   function createGame(settings, players, seed, now) {
     const s = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    // Sorteo de quién empieza: se gira la lista para que el sorteado sea el primero.
+    const seedValue = (seed === undefined ? Math.floor(Math.random() * 2 ** 32) : seed) >>> 0;
+    let starter = 0;
+    if (s.drawStarter !== false && players.length > 1) {
+      const tmp = { rng: seedValue ^ 0x9e3779b9 };
+      starter = Math.floor(nextRandom(tmp) * players.length);
+      players = players.slice(starter).concat(players.slice(0, starter));
+    }
     const state = {
       version: 3,
+      starterIndex: starter, // posición del sorteado en la lista original
       settings: s,
-      rng: (seed === undefined ? Math.floor(Math.random() * 2 ** 32) : seed) >>> 0,
+      rng: seedValue,
       companies: Cards.COMPANIES.slice(0, nCompanies(s)).map((c) => ({ ...c, price: s.startPrice })),
       players: players.map((p, i) => ({
         id: i,

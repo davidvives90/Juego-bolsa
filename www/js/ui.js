@@ -157,7 +157,37 @@
     }, players);
     lastHuman = null;
     save();
-    runGame();
+    showDraw().then(runGame);
+  }
+
+  // Sorteo de quién empieza: los nombres van pasando y se para en el sorteado.
+  function showDraw() {
+    const names = G.players.map((p) => `${p.isBot ? '🤖' : '🙂'} ${esc(p.name)}`);
+    if (names.length < 2) return Promise.resolve();
+    return new Promise((resolve) => {
+      openSheet(`<div class="card draw"><div class="kind">Sorteo</div><h3>¿Quién empieza?</h3>
+        <div class="drawname" id="dn">${names[0]}</div>
+        <div id="order" class="order hidden">Orden de juego: ${names.join(' → ')}</div>
+        <button class="go hidden" id="ok">¡A jugar!</button></div>`, { center: true });
+      const dn = document.getElementById('dn');
+      // el sorteado ya es el jugador 0; damos 2-3 vueltas y paramos en él
+      const total = names.length * 3;
+      let k = 0;
+      const tick = () => {
+        k++;
+        dn.innerHTML = names[k % names.length];
+        if (k < total) setTimeout(tick, 60 + k * 6);
+        else {
+          dn.innerHTML = `Empieza ${names[0]}`;
+          dn.classList.add('win');
+          document.getElementById('order').classList.remove('hidden');
+          const ok = document.getElementById('ok');
+          ok.classList.remove('hidden');
+          ok.onclick = () => { closeSheet(); resolve(); };
+        }
+      };
+      setTimeout(tick, 300);
+    });
   }
 
   // ======================= PARTIDA =======================

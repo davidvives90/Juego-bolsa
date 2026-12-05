@@ -10,10 +10,11 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 
 **Sacar una versión nueva:** sube `version` en `package.json` y añade su sección `## X.Y.Z` en `CHANGELOG.md`.
 
-## Reglas (versión 0.5)
+## Reglas (versión 0.6)
 
 - De 4 a 10 empresas reales del IBEX 35 (Santander, Iberdrola, Telefónica, Repsol, Inditex, CaixaBank, BBVA, Ferrovial, Aena y Endesa), cada una de un color. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
 - Cada jugador empieza con 3.000 (se puede cambiar a 5.000 o 10.000).
+- Antes de empezar se sortea quién juega primero; después se sigue el orden de la mesa.
 - Turno: **1.** el jugador compra o vende al precio del tablero; **2.** gira una **carta de tirada**; **3.** si la carta
   tiene elección («un punto»), elige la empresa (cualquiera menos las que nombra la carta), si no se aplica sola.
   Durante todo el turno se ven las acciones y el dinero de todos.
@@ -36,7 +37,7 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 ## Estructura
 
 - `www/js/engine.js`: motor del juego, sin dependencias del navegador (servirá también para el modo online).
-- `www/js/cards.js`: mazos de cartas (64 de tirada, 27 de ellas con elección, y 14 de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
+- `www/js/cards.js`: mazos de cartas (74 de tirada, 30 de ellas con elección, y 14 de mercado de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
 - `www/js/bots.js`: bots *fácil* (al azar) y *normal* (calcula lo que espera ganar con las cartas posibles).
 - `www/js/ui.js`, `www/css/style.css`: interfaz.
 - `android/`: proyecto Android generado con Capacitor.

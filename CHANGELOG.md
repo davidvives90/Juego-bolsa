@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.6.0
+
+- Bajadas más contenidas en las cartas de tirada: todas las bajadas se reducen a la mitad y ninguna pasa de 500 (antes había de 600 a 1.000).
+- 10 cartas nuevas de ×2 y ÷2 (3 de ellas con elección). Ahora hay 18 movimientos ×2 y 15 ÷2 en el mazo de 74 cartas.
+- Sorteo de quién empieza al comenzar la partida; después se juega en el orden de la mesa a partir del sorteado.
+- En 100 partidas simuladas con bots y pago de 200 en el suelo, los jugadores arruinados bajan del 19 % al 2 %.
+
 ## 0.5.0
 
 - Orden del turno como en el juego de mesa: **1. Comprar / vender → 2. Girar carta → 3. Elegir (si la carta lo pide)**. Después se ve la carta con lo que ha cambiado y se pasa al siguiente jugador.

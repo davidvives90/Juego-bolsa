@@ -274,3 +274,9 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; }
 .card .feed div { border-bottom-color: rgba(0,0,0,.1); }
 .card .feed .up { color: #1f8a4c; } .card .feed .down { color: #c0353b; }
 .sheet.center .card { max-height: 88vh; }
+
+/* ---------- v0.6: sorteo ---------- */
+.card.draw { text-align: center; }
+.drawname { font-size: 26px; font-weight: 700; padding: 22px 8px; margin: 10px 0; border-radius: 12px; background: rgba(0,0,0,.06); }
+.drawname.win { background: var(--gold); color: #2b2005; animation: flip .4s ease-out; }
+.order { font-size: 14px; margin-bottom: 14px; opacity: .8; }
