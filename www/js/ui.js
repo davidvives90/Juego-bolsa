@@ -195,6 +195,7 @@
     mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorPay: 200, roundCards: true, startCash: 3000,
     theme: 'light', pace: 'normal', numCompanies: 6, bankruptcy: false,
     attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, fx: true, achievements: true,
+    gameMode: 'classic',
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
   if (cfg.mode === 'cards') cfg.mode = 'rounds';
@@ -207,6 +208,23 @@
   const PACE_MS = { fast: 2000, normal: 5000, tap: 0 };
   let step = 1; // cantidad por pulsación: 1, 5, 10 o 'all'
   const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
+  // Modos de juego: Clásico y Broker fijan las reglas; Personalizado deja elegirlas todas.
+  const PREFS = ['fx', 'achievements']; // preferencias de este móvil, no reglas
+  const RULE_KEYS = ['floorPay', 'roundCards', 'bankruptcy', 'startCash', 'attacks', 'auctions', 'chains', 'doubleFinal', 'goals'];
+  const BASE_RULES = { floorPay: 200, roundCards: true, bankruptcy: false, startCash: 3000 };
+  const GAME_MODES = [
+    { id: 'classic', ico: '🎲', name: 'Clásico', desc: 'Las reglas del tablero: comprar, vender, cartas de turno y carta de mercado al final de cada ronda. Sin extras.',
+      rules: { ...BASE_RULES, attacks: false, auctions: false, chains: false, doubleFinal: false, goals: false } },
+    { id: 'broker', ico: '💼', name: 'Broker', desc: 'El clásico con todo: ataques entre jugadores, subastas, burbujas y rumores, objetivos secretos y ronda final doble.',
+      rules: { ...BASE_RULES, attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true } },
+    { id: 'custom', ico: '⚙️', name: 'Personalizado', desc: 'Tú eliges cada regla (suelo, bancarrota, dinero inicial…) y cada extra.', rules: null },
+  ];
+  // Configuración que vale para la partida según el modo elegido.
+  const gameCfg = (base = cfg) => {
+    const m = GAME_MODES.find((x) => x.id === base.gameMode) || GAME_MODES[0];
+    return m.rules ? Object.assign({}, base, m.rules) : base;
+  };
+  const modeName = () => (GAME_MODES.find((x) => x.id === cfg.gameMode) || GAME_MODES[0]).name;
   const EXTRAS = [
     ['attacks', '⚔️ Ataques entre jugadores', 'Cartas para mandar a Hacienda a otro, demandarle o lanzarle una OPA hostil.'],
     ['auctions', '🔨 Subastas', 'Cada 2 rondas se subasta un paquete de acciones a sobre cerrado.'],
@@ -242,6 +260,11 @@
         ${canResume ? `<button class="primary" id="resume">Continuar partida${saved.online ? ' online' : ''} (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
         ${!canResume && lastRoom && !lastRoom.host ? `<button class="primary" id="rejoin">Volver a la sala ${esc(lastRoom.code)}</button><div style="height:14px"></div>` : ''}
         <div class="panel">
+          <h2>Modo de juego</h2>
+          <div class="modes">${GAME_MODES.map((m) => `<button class="modecard ${cfg.gameMode === m.id ? 'on' : ''}" data-gm="${m.id}">
+            <span class="mi">${m.ico}</span><span><b>${m.name}</b><small>${m.desc}</small></span></button>`).join('')}</div>
+        </div>
+        <div class="panel">
           <h2>Jugadores</h2>
           <div id="plist">${cfg.players.map((p, i) => `
             <div class="prow">
@@ -271,7 +294,7 @@
             <input id="manualIn" type="number" inputmode="numeric" min="1" max="${cfg.mode === 'rounds' ? 200 : 600}" value="${cfg.mode === 'rounds' ? cfg.roundLimit : cfg.timeLimitMin}"></div>
           <div class="rules">${cfg.mode === 'rounds' ? 'Una ronda = todos los jugadores juegan su turno y sale la carta de fin de ronda.' : 'Al acabarse el tiempo se termina la ronda en curso y acaba la partida.'}</div>
         </div>
-        <div class="panel">
+        ${cfg.gameMode === 'custom' ? `<div class="panel">
           <h2>Reglas</h2>
           <div class="field"><label>Si una acción cae por debajo de 100, se paga por acción</label></div>
           ${seg('floorPay', [[200, '200 ★'], [500, '500'], [1000, '1.000'], ['drop', 'Lo que baje']], cfg.floorPay)}
@@ -286,13 +309,14 @@
         </div>
         <div class="panel">
           <h2>Extras</h2>
-          ${EXTRAS.map(([k, t, d]) => `<div class="xrow"><div><b>${t}</b><small>${d}</small></div>${seg(k, [[1, 'Sí'], [0, 'No']], cfg[k] ? 1 : 0)}</div>`).join('')}
-        </div>
+          ${EXTRAS.filter((x) => !PREFS.includes(x[0])).map(([k, t, d]) => `<div class="xrow"><div><b>${t}</b><small>${d}</small></div>${seg(k, [[1, 'Sí'], [0, 'No']], cfg[k] ? 1 : 0)}</div>`).join('')}
+        </div>` : ''}
         <div class="panel">
           <h2>Aspecto y ritmo</h2>
           ${seg('theme', [['light', 'Modo claro'], ['dark', 'Modo oscuro']], cfg.theme)}
           <div class="field"><label>Cartas de los bots</label></div>
           ${seg('pace', [['fast', 'Rápido'], ['normal', 'Normal'], ['tap', 'Tocar para seguir']], cfg.pace)}
+          ${EXTRAS.filter((x) => PREFS.includes(x[0])).map(([k, t, d]) => `<div class="xrow"><div><b>${t}</b><small>${d}</small></div>${seg(k, [[1, 'Sí'], [0, 'No']], cfg[k] ? 1 : 0)}</div>`).join('')}
         </div>
         <button class="primary" id="start">Empezar partida en este móvil</button>
         <button class="primary online" id="online">🌐 Jugar online (cada uno en su móvil)</button>
@@ -315,6 +339,7 @@
       cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' || EXTRAS.some((x) => x[0] === key) ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
       storeCfg(); applyTheme(); renderSetup();
     })));
+    app.querySelectorAll('[data-gm]').forEach((b) => (b.onclick = () => { cfg.gameMode = b.dataset.gm; storeCfg(); renderSetup(); }));
     const mi = document.getElementById('manualIn');
     mi.addEventListener('change', () => {
       const max = cfg.mode === 'rounds' ? 200 : 600;
@@ -360,7 +385,7 @@
 
   function startGame(over) {
     if (over && over.target) over = null; // llamado desde un botón
-    const C = Object.assign({}, cfg, over || {});
+    const C = gameCfg(Object.assign({}, cfg, over || {}));
     if (ON) {
       if (ON.host) { leaveRoom(); }
       else { leaveRoom(); renderSetup(); return; }
@@ -1238,9 +1263,12 @@
   }
 
   function settingsSummary() {
-    const dur = cfg.mode === 'rounds' ? `${cfg.roundLimit} rondas` : `${cfg.timeLimitMin} min`;
-    return `${cfg.numCompanies} empresas · ${dur} · suelo ${cfg.floorPay === 'drop' ? 'lo que baje' : fmt(cfg.floorPay)} · ${fmt(cfg.startCash)} € iniciales · ${cfg.bankruptcy ? 'con' : 'sin'} bancarrota${EXTRAS.some((x) => cfg[x[0]] && x[0] !== 'fx' && x[0] !== 'achievements') ? ' · extras ' + EXTRAS.filter((x) => cfg[x[0]] && x[0] !== 'fx' && x[0] !== 'achievements').map((x) => x[1].split(' ')[0]).join('') : ''}`;
+    const c = gameCfg();
+    const dur = c.mode === 'rounds' ? `${c.roundLimit} rondas` : `${c.timeLimitMin} min`;
+    const ex = EXTRAS.filter((x) => c[x[0]] && !PREFS.includes(x[0])).map((x) => x[1].split(' ')[0]).join('');
+    return `${modeName()} · ${c.numCompanies} empresas · ${dur} · suelo ${c.floorPay === 'drop' ? 'lo que baje' : fmt(c.floorPay)} · ${fmt(c.startCash)} € iniciales · ${c.bankruptcy ? 'con' : 'sin'} bancarrota${ex ? ' · extras ' + ex : ''}`;
   }
+
 
   function startOnlineGame() {
     const list = lobbyPlayers();
@@ -1252,6 +1280,7 @@
       used.add(name);
       return { name, isBot: !!p.bot, level: p.bot || undefined, device: p.device || null };
     });
+    const cfg = gameCfg();
     G = E.createGame({
       mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
       floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,

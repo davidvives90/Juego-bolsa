@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.12.0
+
+- **Modos de juego** al principio del inicio, para que todo sea más fácil de entender:
+  - 🎲 **Clásico:** las reglas del tablero (comprar, vender, cartas de turno y carta de mercado al final de cada ronda), sin extras.
+  - 💼 **Broker:** el clásico con todos los extras: ataques, subastas, burbujas y rumores, objetivos secretos y ronda final doble.
+  - ⚙️ **Personalizado:** solo en este modo aparecen los paneles de Reglas y Extras, para elegirlo todo.
+- En Clásico y Broker solo se eligen jugadores, empresas y duración. Los sonidos y los logros pasan a «Aspecto y ritmo» porque son preferencias de cada móvil, no reglas.
+- La partida rápida y las salas online usan el modo elegido, y la sala lo muestra («Broker · 6 empresas · 10 rondas…»).
+
 ## 0.11.0
 
 - **40 cartas de fin de ronda** (antes 15). Casi todas son moderadas y mueven solo 1, 2 o 3 acciones elegidas al azar. Unas pocas son muy agresivas (Lunes negro, Crisis de deuda, Crac sectorial…) o muy positivas (Martes de euforia, Mercado alcista, Pelotazo…).

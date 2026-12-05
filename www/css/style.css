@@ -425,3 +425,10 @@ button.quick { margin: 0 0 14px; }
 .achhelp { font-size: 13px; margin: 8px 0; } .achhelp div { padding: 3px 0; }
 .botlvl { font-size: 13px; padding: 4px 6px; border-radius: 8px; margin-right: 6px; }
 .pickgrid.players button { opacity: 1; }
+/* v0.12: modos de juego */
+.modes { display: grid; gap: 8px; }
+.modecard { display: flex; gap: 12px; align-items: center; text-align: left; padding: 12px; border-radius: 14px; border: 2px solid rgba(0,0,0,.1); background: var(--card, #fff); color: inherit; }
+.modecard .mi { font-size: 28px; }
+.modecard b { display: block; font-size: 17px; }
+.modecard small { display: block; font-size: 13px; color: var(--muted); line-height: 1.35; margin-top: 2px; font-weight: 400; }
+.modecard.on { border-color: var(--gold, #e0b23a); background: rgba(224,178,58,.14); box-shadow: 0 0 0 1px var(--gold, #e0b23a) inset; }
