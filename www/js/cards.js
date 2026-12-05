@@ -1,7 +1,7 @@
 /* Mazos de cartas del juego de bolsa.
  *
  * Cada carta tiene una lista de efectos que se aplican en orden.
- * target:  índice de empresa (0-5) | 'all' | 'highest' | 'lowest' | 'top3' | 'bottom3'
+ * target:  hueco de empresa (0, 1, 2…: al girar la carta se asigna a una empresa al azar) | 'all' | 'others' (todas menos las nombradas) | 'highest' | 'lowest' | 'top3' | 'bottom3'
  *          | 'atFloor' | 'atCeil' | {choose: 'a'} (empresa elegida por el jugador)
  * op:      'add' (sube/baja value €), 'mul' (×value), 'div' (÷value), 'set' (fija a value),
  *          'toward' (acerca a 1000 en value €), 'dividend' (paga value € por acción),
@@ -99,6 +99,16 @@
       effects: [{ target: ch('a'), op: 'set', value: 1000 }, add(3, 300), add(4, -300)] },
     { title: 'Ampliación de capital', choices: [{ key: 'a', label: 'Elige una acción que sube 300' }, { key: 'b', label: 'Elige otra acción que sube 300' }],
       effects: [add(ch('a'), 300), add(ch('b'), 300), add(1, -700)] },
+    // --- v0.4: "tres puntos": sube una y bajan todas las demás ---
+    { title: 'Lluvia de millones', effects: [add(0, 1000), add('others', -100)] },
+    { title: 'Contrato récord', effects: [mul(0), add('others', -100)] },
+    { title: 'Rescate público', effects: [add(0, 600), add('others', -200)] },
+    { title: 'Fusión estrella', choices: [{ key: 'a', label: 'Elige la acción que sube 800 (las demás bajan 200)' }],
+      effects: [add(ch('a'), 800), add('others', -200)] },
+    { title: 'Euforia en un sector', choices: [{ key: 'a', label: 'Elige la acción que sube 600 (las demás bajan 100)' }],
+      effects: [add(ch('a'), 600), add('others', -100)] },
+    { title: 'Golpe de mercado', choices: [{ key: 'a', label: 'Elige la acción que sube 1.200 (las demás bajan 200)' }],
+      effects: [add(ch('a'), 1200), add('others', -200)] },
   ];
 
   const ROUND_CARDS = [
@@ -126,6 +136,10 @@
     { name: 'Repsol', short: 'REP', color: '#ff7a00', text: '#1a1a1a' },
     { name: 'Inditex', short: 'ITX', color: '#1f1f1f', text: '#ffffff' },
     { name: 'CaixaBank', short: 'CABK', color: '#f5c400', text: '#1a1a1a' },
+    { name: 'BBVA', short: 'BBVA', color: '#7b3fe4', text: '#ffffff' },
+    { name: 'Ferrovial', short: 'FER', color: '#00a6a6', text: '#ffffff' },
+    { name: 'Aena', short: 'AENA', color: '#e83e8c', text: '#ffffff' },
+    { name: 'Endesa', short: 'ELE', color: '#8b5a2b', text: '#ffffff' },
   ];
 
   const api = { TURN_CARDS, ROUND_CARDS, COMPANIES };

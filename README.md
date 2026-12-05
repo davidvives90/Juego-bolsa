@@ -10,13 +10,16 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 
 **Sacar una versión nueva:** sube `version` en `package.json` y añade su sección `## X.Y.Z` en `CHANGELOG.md`.
 
-## Reglas (versión 0.3)
+## Reglas (versión 0.4)
 
-- 6 empresas reales del IBEX 35 (Santander, Iberdrola, Telefónica, Repsol, Inditex y CaixaBank), cada una de un color. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
+- De 4 a 10 empresas reales del IBEX 35 (Santander, Iberdrola, Telefónica, Repsol, Inditex, CaixaBank, BBVA, Ferrovial, Aena y Endesa), cada una de un color. Cada una tiene una fila de 25 casillas, de 100 a 2.500 (de 100 en 100). Todas empiezan en 1.000.
 - Cada jugador empieza con 3.000 (se puede cambiar a 5.000 o 10.000).
-- En su turno, el jugador compra o vende acciones al precio del tablero y termina el turno:
-  se gira una **carta de tirada**, que mueve entre 3 y las 6 acciones (sube, baja, ×2, ÷2, ×1,5, vuelve a 1.000…).
-  Algunas cartas dejan elegir al jugador qué empresas suben o bajan.
+- Turno: **1.** se gira una **carta de tirada**; **2.** si la carta tiene elección («un punto»), el jugador elige la
+  empresa (cualquiera menos las que nombra la carta), si no se aplica sola; **3.** el jugador compra o vende al nuevo
+  precio y termina el turno. Durante todo el turno se ven las acciones y el dinero de todos.
+- Movimientos: ▲ sube, ▼ baja, ×2 dobla, ½ divide entre 2 redondeando a la baja (1.500 → 700),
+  «todas las demás» (tres puntos) baja todas menos la que nombra la carta.
+- Las empresas que nombra una carta se asignan al girarla, así el mazo sirve para cualquier número de empresas.
 - Cuando todos han jugado, sale una **carta de fin de ronda**: dividendos, lunes negro, Hacienda, crisis de deuda…
 - **Suelo:** si una acción tendría que bajar de 100, se queda en 100 y cada dueño paga, por acción,
   lo que falta, con un tope de 500 (o 200 / 1.000, se elige al empezar). Si no le llega el dinero, vende al banco
@@ -33,7 +36,7 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 ## Estructura
 
 - `www/js/engine.js`: motor del juego, sin dependencias del navegador (servirá también para el modo online).
-- `www/js/cards.js`: mazos de cartas (58 de tirada, 24 de ellas con elección, y 14 de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
+- `www/js/cards.js`: mazos de cartas (64 de tirada, 27 de ellas con elección, y 14 de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
 - `www/js/bots.js`: bots *fácil* (al azar) y *normal* (calcula lo que espera ganar con las cartas posibles).
 - `www/js/ui.js`, `www/css/style.css`: interfaz.
 - `android/`: proyecto Android generado con Capacitor.

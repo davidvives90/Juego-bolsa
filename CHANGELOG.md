@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.4.0
+
+- Nuevo orden del turno, como en las reglas de las cartas: **1. Girar carta → 2. Elegir (si la carta lo pide) → 3. Comprar o vender → Terminar turno**. Si la carta no tiene elección, la app la aplica sola.
+- Pantalla del turno más clara: la carta se ve grande con cada movimiento (▲ sube, ▼ baja, ×2, ½) y la empresa a la que afecta. Las que hay que elegir aparecen como «Elige ⬇» con los botones de las empresas debajo.
+- Mientras eliges, siguen a la vista el tablero y la tabla con las acciones y el dinero de todos los jugadores.
+- Después de aplicar la carta se ve cómo ha quedado cada acción (antes → después) mientras compras o vendes.
+- Al empezar se elige cuántas empresas hay en el tablero: de 4 a 10 (nuevas: BBVA, Ferrovial, Aena y Endesa, cada una con su color). Las cartas se adaptan al número de empresas.
+- Cartas «tres puntos»: sube una empresa y bajan todas las demás (6 cartas nuevas, 3 de ellas con elección).
+- Elección «un punto»: se puede elegir cualquier empresa excepto las que ya nombra la carta.
+- ½ redondea a la baja a la casilla de 100 (1.500 → 700).
+- Los bots normales arriesgan menos (no ponen más del 40 % de su dinero en una sola empresa).
+
 ## 0.3.0
 
 - Modo claro (por defecto) y modo oscuro, se cambia al empezar o desde el menú.

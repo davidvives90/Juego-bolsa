@@ -52,7 +52,9 @@
       state.rng = rngBackup; // los bots no alteran el azar de la partida
       return sum.map((v) => v / count);
     };
-    const turn = avgOf(Cards.TURN_CARDS);
+    const rngB = state.rng;
+    const turn = avgOf(E.eligibleTurnCards(n).map((i) => E.concretize(Cards.TURN_CARDS[i], E.randomMap(state, Cards.TURN_CARDS[i]))));
+    state.rng = rngB;
     const round = avgOf(Cards.ROUND_CARDS);
     const players = state.players.length;
     // Antes de mi próximo turno salen ~1 carta por jugador y 1 de fin de ronda.
@@ -85,12 +87,15 @@
     });
     // 2) reserva para penalizaciones de acciones que se quedan cerca del suelo
     const risk = state.companies.reduce((sum, c, ci) => sum + (c.price <= 300 ? p.shares[ci] * state.settings.floorCap : 0), 0);
-    let budget = Math.max(0, p.cash - risk - 200);
-    // 3) comprar las dos mejores opciones con rentabilidad esperada positiva
-    const best = ratio.map((r, ci) => ({ r, ci })).filter((x) => x.r > 0.03).sort((a, b) => b.r - a.r).slice(0, 2);
+    const total = E.wealth(state, p);
+    let budget = Math.max(0, p.cash - risk - Math.max(200, total * 0.15));
+    // 3) comprar las mejores opciones con rentabilidad esperada positiva, sin pasar del 40 % del patrimonio en una empresa
+    const best = ratio.map((r, ci) => ({ r, ci })).filter((x) => x.r > 0.03).sort((a, b) => b.r - a.r).slice(0, 3);
     best.forEach((b, k) => {
-      const share = k === 0 && best.length > 1 ? 0.65 : 1;
-      const qty = Math.floor((budget * share) / state.companies[b.ci].price);
+      const price = state.companies[b.ci].price;
+      const share = k === best.length - 1 ? 1 : 0.6;
+      const room = Math.max(0, total * 0.4 - p.shares[b.ci] * price);
+      const qty = Math.min(E.maxBuy(state, pid, b.ci), Math.floor(Math.min(budget * share, room) / price));
       if (qty > 0) {
         doBuy(b.ci, qty);
         budget -= qty * state.companies[b.ci].price;
@@ -101,7 +106,7 @@
 
   // Elige empresas para una carta con elección.
   function choosePicks(state, pid) {
-    const card = Cards.TURN_CARDS[state.pending.idx];
+    const card = E.currentCard(state);
     const me = state.players[pid];
     if (me.level === 'facil') return randomPicks(state, card);
     const keys = card.choices.map((c) => c.key);

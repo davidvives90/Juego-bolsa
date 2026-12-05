@@ -5,21 +5,56 @@ const Bots = require('../www/js/bots.js');
 
 const mk = (extra = {}) => E.createGame({ cardLimit: 25, ...extra }, [{ name: 'Ana' }, { name: 'Bot', isBot: true }], 42, 0);
 
+// Juega la carta del turno (eligiendo como un bot si hace falta) y deja al jugador en fase de compra.
+function reveal(s) {
+  E.startTurn(s);
+  const card = E.currentCard(s);
+  return E.playCard(s, card.choices ? Bots.choosePicks(s, s.current) : null);
+}
+function fullTurn(s, now = 0, trade = false) {
+  reveal(s);
+  if (trade) Bots.playTrades(s);
+  return E.endTurn(s, now);
+}
+
 test('estado inicial', () => {
   const s = mk();
   assert.equal(s.players[0].cash, 3000);
   assert.ok(s.companies.every((c) => c.price === 1000));
   assert.equal(s.companies.length, 6);
+  assert.equal(s.phase, 'draw');
 });
 
-test('compra y venta al precio del tablero', () => {
+test('número de empresas de 4 a 10', () => {
+  for (const n of [4, 5, 6, 7, 8, 9, 10]) {
+    const s = E.createGame({ numCompanies: n }, [{ name: 'A' }, { name: 'B' }], n, 0);
+    assert.equal(s.companies.length, n);
+    assert.equal(s.players[0].shares.length, n);
+    assert.equal(new Set(s.companies.map((c) => c.color)).size, n, 'colores distintos');
+    for (const i of s.turnDeck) {
+      const card = E.concretize(E.Cards.TURN_CARDS[i], E.randomMap(s, E.Cards.TURN_CARDS[i]));
+      for (const e of card.effects) if (typeof e.target === 'number') assert.ok(e.target < n);
+    }
+  }
+});
+
+test('el turno empieza girando la carta y después se compra', () => {
   const s = mk();
-  E.buy(s, 0, 2, 2);
-  assert.equal(s.players[0].cash, 1000);
-  assert.throws(() => E.buy(s, 0, 2, 2));
-  E.sell(s, 0, 2, 1);
-  assert.equal(s.players[0].cash, 2000);
+  assert.throws(() => E.buy(s, 0, 2, 1), /turno/);
+  E.startTurn(s);
+  assert.equal(s.phase, 'card');
+  assert.throws(() => E.buy(s, 0, 2, 1), /turno/);
+  const card = E.currentCard(s);
+  E.playCard(s, card.choices ? Bots.choosePicks(s, 0) : null);
+  assert.equal(s.phase, 'trade');
+  const price = s.companies[2].price;
+  const q = Math.min(2, Math.floor(3000 / price));
+  E.buy(s, 0, 2, q);
+  assert.equal(s.players[0].cash, 3000 - q * price);
   assert.throws(() => E.buy(s, 1, 0, 1), /turno/);
+  E.endTurn(s, 0);
+  assert.equal(s.current, 1);
+  assert.equal(s.phase, 'draw');
 });
 
 test('techo: x2 en 2.500 cobra 2.500 por acción', () => {
@@ -38,6 +73,23 @@ test('techo: sobrepasar desde 2.300 con +500 cobra 300 por acción', () => {
   E.applyEffects(s, { effects: [{ target: 1, op: 'add', value: 500 }] });
   assert.equal(s.companies[1].price, 2500);
   assert.equal(s.players[0].cash, 3900);
+});
+
+test('½ redondea a la baja: 1.500 -> 700', () => {
+  const s = mk();
+  s.companies[0].price = 1500;
+  E.applyEffects(s, { effects: [{ target: 0, op: 'div', value: 2 }] });
+  assert.equal(s.companies[0].price, 700);
+});
+
+test('"tres puntos": sube una y bajan todas las demás', () => {
+  const s = mk();
+  E.applyEffects(s, { effects: [{ target: 2, op: 'add', value: 1000 }, { target: 'others', op: 'add', value: -200 }] });
+  assert.deepEqual(s.companies.map((c) => c.price), [800, 800, 2000, 800, 800, 800]);
+  const s2 = mk();
+  const card = { choices: [{ key: 'a' }], effects: [{ target: { choose: 'a' }, op: 'add', value: 800 }, { target: 'others', op: 'add', value: -200 }] };
+  E.applyEffects(s2, card, { a: 4 });
+  assert.deepEqual(s2.companies.map((c) => c.price), [800, 800, 800, 800, 1800, 800]);
 });
 
 test('suelo: paga la bajada con tope 500', () => {
@@ -83,41 +135,34 @@ test('suelo: venta forzosa de las acciones justas para cubrir la deuda', () => {
 test('modo rondas termina tras la carta de fin de la última ronda', () => {
   const s = E.createGame({ mode: 'rounds', roundLimit: 3 }, [{ name: 'A' }, { name: 'B' }, { name: 'C' }], 7, 0);
   let n = 0, last;
-  while (s.phase !== 'ended') {
-    last = E.endTurn(s, 0);
-    if (last.needsChoice) last = E.resolveChoice(s, Bots.choosePicks(s, s.current), 0);
-    n++;
-  }
+  while (s.phase !== 'ended') { last = fullTurn(s); n++; }
   assert.equal(n, 9);
   assert.ok(last.roundCard);
 });
 
-test('todas las cartas de tirada mueven al menos 3 acciones', () => {
-  for (const [i, card] of E.Cards.TURN_CARDS.entries()) {
+test('todas las cartas de tirada mueven al menos 3 acciones (con 6 empresas)', () => {
+  for (const [i, raw] of E.Cards.TURN_CARDS.entries()) {
     const s = mk();
-    // precios variados para que highest/lowest sean distintos
     s.companies.forEach((c, k) => (c.price = 600 + k * 200));
+    const card = E.concretize(raw, E.randomMap(s, raw));
     const picks = {};
-    const free = [0, 1, 2, 3, 4, 5].filter((i) => !E.fixedTargets(card).includes(i));
+    const free = s.companies.map((_, k) => k).filter((k) => !E.fixedTargets(card).includes(k));
     (card.choices || []).forEach((c, k) => (picks[c.key] = free[k]));
     const events = E.applyEffects(s, card, picks);
     const moved = new Set(events.filter((e) => e.type === 'move').map((e) => e.ci));
-    assert.ok(moved.size >= 3, `carta ${i} ${card.title} mueve ${moved.size}`);
+    assert.ok(moved.size >= 3, `carta ${i} ${raw.title} mueve ${moved.size}`);
   }
 });
 
-test('partida completa con bots termina y es coherente', () => {
-  for (let seed = 1; seed <= 30; seed++) {
-    const s = E.createGame({ cardLimit: 40 }, [
+test('partidas completas con bots (4 a 10 empresas) terminan y son coherentes', () => {
+  for (let seed = 1; seed <= 21; seed++) {
+    const n = 4 + (seed % 7);
+    const s = E.createGame({ roundLimit: 10, numCompanies: n }, [
       { name: 'A', isBot: true, level: 'normal' }, { name: 'B', isBot: true, level: 'facil' },
       { name: 'C', isBot: true, level: 'normal' }, { name: 'D', isBot: true, level: 'normal' },
     ], seed, 0);
     let guard = 0;
-    while (s.phase !== 'ended' && guard++ < 1000) {
-      Bots.playTrades(s);
-      let r = E.endTurn(s, 0);
-      if (r.needsChoice) r = E.resolveChoice(s, Bots.choosePicks(s, s.current), 0);
-    }
+    while (s.phase !== 'ended' && guard++ < 1000) fullTurn(s, 0, true);
     assert.equal(s.phase, 'ended');
     assert.equal(s.cardsDrawn, 40);
     assert.equal(s.round, 11);
@@ -131,25 +176,25 @@ test('partida completa con bots termina y es coherente', () => {
 
 test('modo tiempo termina al cerrar la ronda en la que se acaba el tiempo', () => {
   const s = E.createGame({ mode: 'time', timeLimitMin: 1 }, [{ name: 'A' }, { name: 'B' }], 1, 0);
-  const turn = (now) => { const r = E.endTurn(s, now); if (r.needsChoice) E.resolveChoice(s, Bots.choosePicks(s, s.current), now); };
-  turn(1000); turn(1000);
+  fullTurn(s, 1000); fullTurn(s, 1000);
   assert.notEqual(s.phase, 'ended');
-  turn(61000);
+  fullTurn(s, 61000);
   assert.notEqual(s.phase, 'ended'); // falta el turno de B
-  turn(61000);
+  fullTurn(s, 61000);
   assert.equal(s.phase, 'ended');
 });
 
 test('resumen de ronda con lo que hizo cada jugador', () => {
   const s = E.createGame({ mode: 'rounds', roundLimit: 5 }, [{ name: 'A' }, { name: 'B' }], 3, 0);
-  E.buy(s, 0, 1, 2);
+  reveal(s);
+  const ci = s.companies.findIndex((c) => c.price <= 1500);
+  E.buy(s, 0, ci, 1);
   let r = E.endTurn(s, 0);
-  if (r.needsChoice) r = E.resolveChoice(s, Bots.choosePicks(s, s.current), 0);
-  assert.deepEqual(r.ops, [{ ci: 1, net: 2 }]);
-  r = E.endTurn(s, 0);
-  if (r.needsChoice) r = E.resolveChoice(s, Bots.choosePicks(s, s.current), 0);
+  assert.deepEqual(r.ops, [{ ci, net: 1 }]);
+  r = fullTurn(s);
   assert.ok(r.roundSummary);
   assert.equal(r.roundSummary.feed.length, 2);
+  assert.deepEqual(r.roundSummary.feed[0].ops, [{ ci, net: 1 }]);
   assert.ok(r.roundSummary.start.every((p) => p === 1000));
   assert.deepEqual(r.roundSummary.end, s.companies.map((c) => c.price));
 });
