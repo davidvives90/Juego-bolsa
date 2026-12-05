@@ -37,9 +37,14 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 - La partida dura un número de rondas (5, 10, 15 o 20) o un tiempo (15, 30 o 60 minutos; al acabarse se cierra la ronda en curso).
   Una ronda = cada jugador juega su turno y sale la carta de fin de ronda.
 - Cada jugador ve siempre su dinero, sus acciones y su total; tocando a un jugador se ve su cartera.
+- **Online:** «Jugar online» crea una sala con código de 5 letras; cada jugador juega en su móvil. El móvil que crea la sala
+  hace de mesa (lleva la partida y los bots) y envía el estado a los demás por Supabase Realtime (proyecto «La Bolsa»,
+  sin base de datos). 90 s por turno; si alguien se desconecta, juega un bot por él.
 - Gana quien tenga más dinero contando el valor de sus acciones al precio final.
 
 ## Estructura
+
+- `www/js/net.js`: conexión online (Supabase Realtime; con `?net=local` usa BroadcastChannel para pruebas). `test/online.e2e.js` prueba una partida online completa (CI: «Prueba online»).
 
 - `www/js/engine.js`: motor del juego, sin dependencias del navegador (servirá también para el modo online).
 - `www/js/cards.js`: mazos de cartas (74 de tirada, 63 de ellas con elección, y 15 de mercado de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.

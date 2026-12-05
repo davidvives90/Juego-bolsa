@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.9.0
+
+- **Jugar online, cada uno desde su móvil.** Botón «🌐 Jugar online» en el inicio: uno crea la sala y le sale un código de 5 letras para pasarlo por WhatsApp; los demás entran con ese código. Sin cuentas, solo el nombre.
+- En la sala se ven los jugadores conectados y el anfitrión puede añadir o quitar bots (hasta 6 jugadores). La partida usa la configuración del inicio del que crea la sala.
+- Todos ven el tablero, las acciones y el dinero de todos en tiempo real; cada uno compra, vende, gira y elige en su propio móvil cuando es su turno.
+- Cada turno tiene 90 segundos como máximo. Si alguien se desconecta en su turno, un bot juega por él hasta que vuelva («Volver a la sala» en el inicio).
+- Al terminar, el anfitrión puede lanzar la revancha con la misma sala.
+
 ## 0.8.1
 
 - Nuevo icono de la app (moneda de euro con la flecha verde) en el móvil, en la pantalla de carga y en el inicio del juego.
