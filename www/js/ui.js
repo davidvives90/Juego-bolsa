@@ -59,6 +59,12 @@
       ps.sum += r.wealth;
       ps.best = Math.max(ps.best, r.wealth);
       ps.last = date;
+      if (cfg.achievements) {
+        ps.ach = ps.ach || {};
+        const fresh = ACH.filter((a) => !ps.ach[a.id] && a.test({ pl, r, pos, rk, ps }));
+        fresh.forEach((a) => { ps.ach[a.id] = date; });
+        if (fresh.length) (G.newAch = G.newAch || []).push({ name: pl.name, list: fresh.map((a) => a.id) });
+      }
       if (!st.best || r.wealth > st.best.value) st.best = { name: pl.name, value: r.wealth, date };
     });
     st.total += 1;
@@ -68,6 +74,22 @@
     G.statsSaved = true;
     save();
   }
+  const ACH = [
+    { id: 'cienmil', ico: '💯', name: 'Cien mil', desc: 'Acaba una partida con 100.000 € o más', test: (x) => x.r.wealth >= 1e5 },
+    { id: 'millon', ico: '💰', name: 'Millonario', desc: 'Acaba una partida con 1.000.000 € o más', test: (x) => x.r.wealth >= 1e6 },
+    { id: 'techo', ico: '🌧️', name: 'Lluvia de millones', desc: 'Cobra 50.000 € o más de una vez por el techo', test: (x) => (x.pl.track || {}).maxPayout >= 50000 },
+    { id: 'hierro', ico: '🗿', name: 'Mano de hierro', desc: 'Gana sin vender ni una acción', test: (x) => x.pos === 0 && x.rk.length > 1 && (x.pl.track || {}).sold === 0 },
+    { id: 'remontada', ico: '🚀', name: 'Remontada', desc: 'Gana después de ir último en la segunda mitad', test: (x) => x.pos === 0 && (x.pl.track || {}).wasLast },
+    { id: 'tiburon', ico: '🦈', name: 'Tiburón', desc: 'Gana con más del doble que el segundo', test: (x) => x.pos === 0 && x.rk[1] && x.r.wealth > 2 * x.rk[1].wealth },
+    { id: 'superviviente', ico: '🩹', name: 'Superviviente', desc: 'Gana después de pagar en el suelo 3 veces o más', test: (x) => x.pos === 0 && (x.pl.track || {}).floorPaid >= 3 },
+    { id: 'mision', ico: '🎯', name: 'Misión cumplida', desc: 'Cumple tu objetivo secreto', test: (x) => (G.goalResults || []).some((g) => g.pid === x.pl.id && g.done) },
+    { id: 'martillo', ico: '🔨', name: 'Martillazo', desc: 'Gana una subasta', test: (x) => (x.pl.track || {}).auctions >= 1 },
+    { id: 'francotirador', ico: '⚔️', name: 'Francotirador', desc: 'Juega una carta de ataque', test: (x) => (x.pl.track || {}).attacks >= 1 },
+    { id: 'diversificado', ico: '🧺', name: 'Diversificado', desc: 'Acaba con acciones de todas las empresas', test: (x) => x.pl.shares.every((q) => q > 0) },
+    { id: 'maraton', ico: '🏃', name: 'Maratón', desc: 'Termina una partida de 20 rondas o más', test: () => G.round - 1 >= 20 },
+    { id: 'enred', ico: '🌐', name: 'En red', desc: 'Termina una partida online', test: () => !!G.online },
+    { id: 'veterano', ico: '🎖️', name: 'Veterano', desc: 'Juega 10 partidas', test: (x) => x.ps.played >= 10 },
+  ];
   const fmtDate = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
 
   function showStats() {
@@ -77,6 +99,11 @@
       ${st.best ? `<div class="bestbox">🏆 Mayor fortuna: <b>${fmt(st.best.value)} €</b><br>${esc(st.best.name)} · ${fmtDate(st.best.date)}</div>` : '<p>Aún no hay partidas terminadas.</p>'}
       ${names.length ? `<h4>Jugadores</h4><table class="stats"><tr><th></th><th>Partidas</th><th>Ganadas</th><th>Mejor</th><th>Media</th></tr>
         ${names.map((n) => { const p = st.players[n]; return `<tr><td>${esc(n)}</td><td>${p.played}</td><td>${p.won} <small>(${Math.round((p.won / p.played) * 100)} %)</small></td><td>${fmt(p.best)}</td><td>${fmt(Math.round(p.sum / p.played / 100) * 100)}</td></tr>`; }).join('')}</table>` : ''}
+      ${names.some((n) => st.players[n].ach) ? `<h4>Logros</h4><div class="achlist">${names.map((n) => {
+        const got = st.players[n].ach || {};
+        return `<div><b>${esc(n)}</b> <span>${Object.keys(got).length}/${ACH.length}</span><div class="achicons">${ACH.map((a) => `<span class="${got[a.id] ? 'on' : ''}" title="${esc(a.name)}">${a.ico}</span>`).join('')}</div></div>`;
+      }).join('')}</div>
+      <details class="achhelp"><summary>Ver todos los logros</summary>${ACH.map((a) => `<div>${a.ico} <b>${esc(a.name)}</b>: ${esc(a.desc)}</div>`).join('')}</details>` : ''}
       ${st.games.length ? `<h4>Últimas partidas</h4><div class="ranklist">${st.games.slice(0, 8).map((g) => `<div><span>${fmtDate(g.date)} · ${g.rounds} rondas</span><b>🏆 ${esc(g.ranking[0].name)}</b></div>`).join('')}</div>` : ''}
       <div class="stack" style="margin-top:12px">
         <button class="primary" id="ok">Cerrar</button>
@@ -113,6 +140,50 @@
     catch (e) { toast('No se ha podido copiar'); }
   }
 
+  // ======================= SONIDOS, VIBRACIÓN Y BILLETES =======================
+  let audioCtx = null;
+  function tone(freq, start, dur, type = 'sine', vol = 0.15, slideTo) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = audioCtx.currentTime + start;
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t0);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+      g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
+    } catch (e) { /* sin audio */ }
+  }
+  const FX = {
+    coin() { if (!cfg.fx) return; tone(988, 0, 0.12, 'square', 0.08); tone(1319, 0.1, 0.35, 'square', 0.08); },
+    crash() { if (!cfg.fx) return; tone(420, 0, 0.6, 'sawtooth', 0.12, 60); FX.vib([120, 60, 200]); },
+    vib(p) { if (cfg.fx && navigator.vibrate) try { navigator.vibrate(p); } catch (e) { /* nada */ } },
+    rain(n = 28) {
+      if (!cfg.fx) return;
+      const box = document.createElement('div'); box.className = 'rain';
+      for (let i = 0; i < n; i++) {
+        const b = document.createElement('span');
+        b.textContent = ['💶', '💵', '💰', '🪙'][i % 4];
+        b.style.left = Math.random() * 100 + '%';
+        b.style.animationDelay = Math.random() * 0.9 + 's';
+        b.style.fontSize = 18 + Math.random() * 18 + 'px';
+        box.appendChild(b);
+      }
+      document.body.appendChild(box);
+      setTimeout(() => box.remove(), 3200);
+      FX.vib(40);
+    },
+  };
+  // Efectos según el dinero que se mueve.
+  function fxFor(events) {
+    if (!cfg.fx || !events) return;
+    const { rows } = moneyRows(events);
+    const pos = rows.filter((r) => r.total > 0).reduce((s, r) => s + r.total, 0);
+    const neg = rows.some((r) => r.total < 0);
+    if (neg) FX.crash();
+    else if (pos) FX.coin();
+    if (pos >= 10000) FX.rain();
+  }
+
   // ======================= CONFIGURACIÓN =======================
   const defaultCfg = () => ({
     players: [
@@ -123,6 +194,7 @@
     ],
     mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorPay: 200, roundCards: true, startCash: 3000,
     theme: 'light', pace: 'normal', numCompanies: 6, bankruptcy: false,
+    attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, fx: true, achievements: true,
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
   if (cfg.mode === 'cards') cfg.mode = 'rounds';
@@ -135,6 +207,15 @@
   const PACE_MS = { fast: 2000, normal: 5000, tap: 0 };
   let step = 1; // cantidad por pulsación: 1, 5, 10 o 'all'
   const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
+  const EXTRAS = [
+    ['attacks', '⚔️ Ataques entre jugadores', 'Cartas para mandar a Hacienda a otro, demandarle o lanzarle una OPA hostil.'],
+    ['auctions', '🔨 Subastas', 'Cada 2 rondas se subasta un paquete de acciones a sobre cerrado.'],
+    ['chains', '🫧 Eventos en cadena', 'Burbujas que suben varias rondas y estallan, y rumores que se cumplen la ronda siguiente.'],
+    ['doubleFinal', '🔥 Ronda final doble', 'En la última ronda las subidas, bajadas y dividendos valen el doble.'],
+    ['goals', '🎯 Objetivos secretos', 'Cada jugador tiene uno; si lo cumple, cobra un 20 % más al final.'],
+    ['fx', '🔊 Sonidos y vibración', 'Monedas, lluvia de billetes en los cobros grandes y vibración en los golpes.'],
+    ['achievements', '🏅 Logros', 'Se desbloquean y se guardan en los récords de este móvil.'],
+  ];
 
   function greeting() {
     const me = cfg.players.find((p) => p.type === 'human');
@@ -157,6 +238,7 @@
         <h1 class="brand"><img src="img/logo.png" alt="La Bolsa"></h1>
         <p class="tagline">Compra, vende y aguanta el lunes negro.</p>
         ${greeting()}
+        <button class="primary quick" id="quick">⚡ Partida rápida: tú contra 2 bots, 5 rondas</button>
         ${canResume ? `<button class="primary" id="resume">Continuar partida${saved.online ? ' online' : ''} (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
         ${!canResume && lastRoom && !lastRoom.host ? `<button class="primary" id="rejoin">Volver a la sala ${esc(lastRoom.code)}</button><div style="height:14px"></div>` : ''}
         <div class="panel">
@@ -168,6 +250,7 @@
                 <option value="human" ${p.type === 'human' ? 'selected' : ''}>Humano</option>
                 <option value="facil" ${p.type === 'facil' ? 'selected' : ''}>Bot fácil</option>
                 <option value="normal" ${p.type === 'normal' ? 'selected' : ''}>Bot normal</option>
+                <option value="dificil" ${p.type === 'dificil' ? 'selected' : ''}>Bot difícil</option>
               </select>
               <button class="icon-btn pdel" data-i="${i}" ${cfg.players.length <= 2 ? 'disabled' : ''} aria-label="Quitar">✕</button>
             </div>`).join('')}</div>
@@ -202,6 +285,10 @@
           ${seg('startCash', [[3000, '3.000'], [5000, '5.000'], [10000, '10.000']], cfg.startCash)}
         </div>
         <div class="panel">
+          <h2>Extras</h2>
+          ${EXTRAS.map(([k, t, d]) => `<div class="xrow"><div><b>${t}</b><small>${d}</small></div>${seg(k, [[1, 'Sí'], [0, 'No']], cfg[k] ? 1 : 0)}</div>`).join('')}
+        </div>
+        <div class="panel">
           <h2>Aspecto y ritmo</h2>
           ${seg('theme', [['light', 'Modo claro'], ['dark', 'Modo oscuro']], cfg.theme)}
           <div class="field"><label>Cartas de los bots</label></div>
@@ -225,7 +312,7 @@
     app.querySelectorAll('[data-seg]').forEach((segEl) => segEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const key = segEl.dataset.seg;
       const v = b.dataset.v;
-      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
+      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' || EXTRAS.some((x) => x[0] === key) ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
       storeCfg(); applyTheme(); renderSetup();
     })));
     const mi = document.getElementById('manualIn');
@@ -237,6 +324,10 @@
       storeCfg(); renderSetup();
     });
     document.getElementById('start').onclick = startGame;
+    document.getElementById('quick').onclick = () => {
+      const me = cfg.players.find((x) => x.type === 'human');
+      startGame({ players: [{ name: (me && me.name) || 'Jugador 1', type: 'human' }, { name: 'Bot Lola', type: 'normal' }, { name: 'Bot Max', type: 'dificil' }], mode: 'rounds', roundLimit: 5, numCompanies: 5 });
+    };
     document.getElementById('howto').onclick = showHowTo;
     document.getElementById('stats').onclick = showStats;
     const resume = document.getElementById('resume');
@@ -267,20 +358,23 @@
     document.getElementById('ok').onclick = closeSheet;
   }
 
-  function startGame() {
+  function startGame(over) {
+    if (over && over.target) over = null; // llamado desde un botón
+    const C = Object.assign({}, cfg, over || {});
     if (ON) {
       if (ON.host) { leaveRoom(); }
       else { leaveRoom(); renderSetup(); return; }
     }
-    const players = cfg.players.map((p, i) => ({
+    const players = C.players.map((p, i) => ({
       name: (p.name || '').trim() || `Jugador ${i + 1}`,
       isBot: p.type !== 'human',
       level: p.type === 'human' ? undefined : p.type,
     }));
     G = E.createGame({
-      mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
-      floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
-      bankruptcy: !!cfg.bankruptcy, rescueCash: 1000,
+      mode: C.mode, roundLimit: C.roundLimit, timeLimitMin: C.timeLimitMin,
+      floorPay: C.floorPay, roundCards: C.roundCards, startCash: C.startCash, numCompanies: C.numCompanies,
+      bankruptcy: !!C.bankruptcy, rescueCash: 1000,
+      attacks: !!C.attacks, auctions: !!C.auctions, chains: !!C.chains, doubleFinal: !!C.doubleFinal, goals: !!C.goals,
     }, players);
     lastHuman = null;
     save();
@@ -396,6 +490,7 @@
           setPanel(() => '');
           if (ON && ON.host) { ON.ui = { roundEnd: { seq: G.round, r } }; pushState(); }
           await showRoundEnd(r);
+          if (G.settings.auctions && G.phase !== 'ended' && r.roundSummary.round % 2 === 0) await runAuction();
         }
         display = G.companies.map((c) => c.price);
       }
@@ -403,6 +498,70 @@
     save();
     if (ON && ON.host) pushState();
     renderFinal();
+  }
+
+  // ======================= SUBASTA =======================
+  async function runAuction() {
+    E.openAuction(G);
+    for (const p of G.players) {
+      G.auctionTurn = p.id;
+      save();
+      if (p.isBot) { E.placeBid(G, p.id, Bots.auctionBid(G, p.id)); continue; }
+      if (!isMine(p)) { const v = await remoteWait(p, 'bid'); E.placeBid(G, p.id, +v || 0); continue; }
+      setPanel(() => '');
+      E.placeBid(G, p.id, await askBid(p, humansCount() > 1));
+    }
+    G.auctionTurn = null;
+    const res = E.closeAuction(G);
+    G.lastAuction = res;
+    if (ON && ON.host) ON.ui = Object.assign({}, ON.ui, { auction: { seq: G.round, res } });
+    save();
+    await showAuctionResult(res);
+  }
+  function auctionHead(a) {
+    const c = G.companies[a.ci];
+    return `<div class="lot"><span class="tk big" style="background:${c.color};color:${c.text}">${c.short}</span>
+      <div><b>${a.qty} acciones de ${esc(c.name)}</b><small>Valen ${fmt(a.value)} € al precio de ahora</small></div></div>`;
+  }
+  // Puja a sobre cerrado de un jugador de este móvil.
+  function askBid(p, passFirst) {
+    const a = G.auction;
+    return new Promise((resolve) => {
+      const form = () => {
+        const max = Math.floor(p.cash / 100) * 100;
+        const can = max >= a.minBid;
+        openSheet(`<div class="card auction"><div class="kind">🔨 Subasta · puja secreta</div><h3>${esc(p.name)}, ¿cuánto pujas?</h3>
+          ${auctionHead(a)}
+          <p class="hint">Puja mínima <b>${fmt(a.minBid)} €</b> · Tu dinero <b>${fmt(p.cash)} €</b>. Gana la puja más alta y paga lo que ha pujado.</p>
+          ${can ? `<input id="bid" class="bigin" type="number" inputmode="numeric" step="100" min="${a.minBid}" max="${max}" value="${a.minBid}">
+          <div class="seg bidq">${[[a.minBid, 'Mínima'], [Math.floor((a.value * 0.75) / 100) * 100, '75 %'], [a.value, 'Su valor'], [max, 'Todo']].filter(([v]) => v >= a.minBid && v <= max).map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>
+          <button class="primary" id="go">Pujar</button>` : '<p class="hint neg">No tienes dinero para la puja mínima.</p>'}
+          <button class="secondary" id="pass">No pujo</button></div>`, { center: true });
+        const inp = document.getElementById('bid');
+        sheet.querySelectorAll('.bidq button').forEach((b) => (b.onclick = () => { inp.value = b.dataset.v; }));
+        if (document.getElementById('go')) document.getElementById('go').onclick = () => { closeSheet(); resolve(Math.max(0, Math.min(max, Math.floor((+inp.value || 0) / 100) * 100))); };
+        document.getElementById('pass').onclick = () => { closeSheet(); resolve(0); };
+      };
+      if (!passFirst) return form();
+      openSheet(`<div class="card"><div class="kind">🔨 Subasta</div><h3>Puja secreta de ${esc(p.name)}</h3>
+        <p class="hint">Pásale el móvil a ${esc(p.name)}. Los demás, no miréis.</p>
+        <button class="primary" id="go">Soy ${esc(p.name)}, pujar</button></div>`, { center: true });
+      document.getElementById('go').onclick = form;
+    });
+  }
+  function showAuctionResult(res) {
+    const c = G.companies[res.ci];
+    const bids = Object.entries(res.bids).map(([pid, v]) => ({ pid: +pid, v })).sort((x, y) => y.v - x.v);
+    if (res.winner !== null) { FX.coin(); FX.vib(60); }
+    return new Promise((resolve) => {
+      openSheet(`<div class="card auction"><div class="kind">🔨 Resultado de la subasta</div>
+        <h3>${res.winner !== null ? `¡${esc(G.players[res.winner].name)} se lleva el lote!` : 'Nadie se lleva el lote'}</h3>
+        <div class="lot"><span class="tk big" style="background:${c.color};color:${c.text}">${c.short}</span><div><b>${res.qty} acciones de ${esc(c.name)}</b><small>Valían ${fmt(res.value)} €</small></div></div>
+        <div class="ranklist">${bids.map((b) => `<div class="${b.pid === res.winner ? 'first' : ''}"><span>${esc(G.players[b.pid].name)}</span><b>${b.v ? fmt(b.v) + ' €' : 'No puja'}</b></div>`).join('')}</div>
+        <button class="primary" id="ok">Seguir</button></div>`, { center: true });
+      const t = setTimeout(() => { closeSheet(); resolve(); }, ON ? 15000 : 600000);
+      document.getElementById('ok').onclick = () => { clearTimeout(t); closeSheet(); resolve(); };
+    });
   }
 
   function setPanel(html, bind) {
@@ -435,6 +594,7 @@
           ${G.companies.map((c, i) => `<div class="track" id="tr${i}"><div class="mid"></div>
             <div class="marker" id="mk${i}" style="background:${c.color};bottom:${((display[i] / 100 - 1) / 25) * 100}%"></div></div>`).join('')}
         </div>
+        ${E.isFinalRound(G) && G.phase !== 'ended' ? '<div class="banner fire">🔥 Ronda final: subidas, bajadas y dividendos valen el doble</div>' : ''}
         ${matrixHtml()}
         <div class="panel-area">${panel ? panel.html() : ''}</div>
       </div>`;
@@ -518,6 +678,9 @@
       case 'dividendPct': return { cls: 'up', ico: '💰', txt: `Pagan el ${it.value} % de su precio por acción` };
       case 'tax': return { cls: 'down', ico: '🏛', txt: `Cada jugador paga el ${it.value} % de su dinero` };
       case 'bonus': return { cls: 'up', ico: '🎁', txt: `Cada jugador recibe ${fmt(it.value)} €` };
+      case 'audit': return { cls: 'down', ico: '🏛', txt: `Paga a Hacienda el ${it.value} % de su dinero` };
+      case 'sue': return { cls: 'down', ico: '⚖️', txt: `Te paga el ${it.value} % de su dinero` };
+      case 'raid': return { cls: '', ico: '⚔️', txt: 'OPA hostil: le compras la mitad de su mayor paquete' };
       case 'peek': return { cls: '', ico: '👁', txt: `Todos veis las próximas ${it.value} cartas` };
       default: return { cls: '', ico: '•', txt: it.text };
     }
@@ -530,14 +693,20 @@
     const rows = desc.items.map((it) => {
       const o = itemOp(it);
       let target;
-      if (it.choose) {
+      if (it.player) {
+        const sel = picks && picks[it.choose] !== undefined ? picks[it.choose] : it.pid;
+        target = sel !== null && sel !== undefined ? `<span class="grp">🎯 ${esc(G.players[sel].name)}</span>` : '<span class="choose">Elige jugador ⬇</span>';
+      } else if (it.choose) {
         const sel = picks && picks[it.choose] !== undefined ? picks[it.choose] : null;
         target = sel !== null ? chip(sel) : '<span class="choose">Elige ⬇</span>';
       } else if (it.ci !== null && it.ci !== undefined) target = chip(it.ci);
       else if (it.group) target = `<span class="grp">${it.groupLabel ? it.groupLabel.charAt(0).toUpperCase() + it.groupLabel.slice(1) : (GROUP[it.group] || it.group)}</span>`;
       else target = '';
       let picker = '';
-      if (pickable && it.choose) {
+      if (pickable && it.player) {
+        picker = `<div class="pickgrid players">${G.players.map((pl) => pl.id === G.current ? '' :
+          `<button data-k="${it.choose}" data-ci="${pl.id}" class="${picks[it.choose] === pl.id ? 'on' : ''}">${pl.isBot ? '🤖' : '🙂'} ${esc(pl.name)}<small>${fmt(E.wealth(G, pl))} €</small></button>`).join('')}</div>`;
+      } else if (pickable && it.choose) {
         const used = Object.entries(picks).filter(([k]) => k !== it.choose).map(([, v]) => v);
         picker = `<div class="pickgrid">${G.companies.map((c, ci) => {
           const off = desc.fixed.includes(ci) || used.includes(ci);
@@ -650,6 +819,7 @@
     const stockValue = p.shares.reduce((sum, q, ci) => sum + q * G.companies[ci].price, 0);
     const stepOpts = [[1, '1'], [5, '5'], [10, '10'], [50, '50'], ['all', 'Todo']];
     return `<div class="turnbox">${steps(1)}
+      ${p.goal && isMine(p) ? `<div class="goalbox">🎯 <b>Tu objetivo secreto:</b> ${esc(p.goal.text)} <small>(+20 % al final)</small></div>` : ''}
       <div class="summary">
         <div><span>Tu dinero</span><b>${fmt(p.cash)} €</b></div>
         <div><span>Tus acciones</span><b>${fmt(stockValue)} €</b></div>
@@ -743,6 +913,14 @@
       else if (ev.type === 'tax' && ev.amount > 0) { key = 'tax'; amt = -ev.amount; }
       else if (ev.type === 'bonus') { key = 'bonus'; amt = ev.amount; }
       else if (ev.type === 'rescue') { key = 'rescue'; amt = ev.amount; }
+      else if (ev.type === 'sue') { key = 'sue'; amt = ev.amount; }
+      else if (ev.type === 'auction') { key = 'auction'; amt = ev.amount; }
+      else if (ev.type === 'raid' && ev.qty) {
+        const add = (pid, v, note) => { colOf('raid'); const r = rows.get(pid) || { pid, cells: {}, total: 0, notes: [] }; r.cells.raid = (r.cells.raid || 0) + v; r.total += v; if (note) r.notes.push(note); rows.set(pid, r); };
+        add(ev.pid, -ev.amount, `compra ${ev.qty} ${G.companies[ev.ci].short}`);
+        add(ev.from, ev.amount, `vende ${ev.qty} ${G.companies[ev.ci].short}`);
+        continue;
+      }
       if (!key || !amt) continue;
       colOf(key);
       const r = rows.get(ev.pid) || { pid: ev.pid, cells: {}, total: 0, notes: [] };
@@ -759,7 +937,7 @@
   function moneyBox(events, title) {
     const { cols, rows } = moneyRows(events);
     if (!rows.length) return '';
-    const head = (k) => k === 'tax' ? '🏛' : k === 'bonus' ? '🎁' : k === 'rescue' ? '🛟 Rescate' : chipSmall(+k.slice(1));
+    const head = (k) => ({ tax: '🏛', bonus: '🎁', rescue: '🛟 Rescate', sue: '⚖️', auction: '🔨', raid: '⚔️ OPA' })[k] || chipSmall(+k.slice(1));
     const anyNeg = rows.some((r) => r.total < 0), anyPos = rows.some((r) => r.total > 0);
     return `<div class="cashbox">
       <div class="cashbox-t">${title || (anyPos && !anyNeg ? '💰 Cobran' : anyNeg && !anyPos ? '💸 Pagan' : '💰 Cobros y pagos')}${!title && cols.length === 1 ? ' ' + head(cols[0]) : ''}</div>
@@ -779,9 +957,12 @@
     el.innerHTML = html + '<div class="pop-x">Tocar para cerrar</div>';
     el.className = 'show';
     el.onclick = hideMoneyPop;
+    fxFor(events);
   }
   function hideMoneyPop() { const el = document.getElementById('moneypop'); if (el) el.className = ''; }
   function moneyTitle(events) {
+    const atk = (events || []).find((e) => e.type === 'sue' || e.type === 'raid' || (e.type === 'tax' && e.audit));
+    if (atk) return `⚔️ ¡Ataque de ${esc(G.players[G.current].name)}!`;
     const pay = (events || []).find((e) => e.type === 'payout');
     const pen = (events || []).find((e) => e.type === 'penalty');
     if (pay && !pen) return `💰 ¡Techo de ${G.companies[pay.ci].short}! Cobran`;
@@ -800,6 +981,7 @@
       openSheet(`<div class="card roundend">
         <div class="kind">Fin de la ronda ${sm.round}</div>
         ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado' }) + moneyBox(r.roundEvents) : ''}
+        ${r.chainNews && r.chainNews.length ? `<div class="chainnews">${r.chainNews.map((t) => `<div>${esc(t)}</div>`).join('')}</div>` : ''}
         ${peekEv ? `<h4>👁 Las próximas ${peekEv.cards.length} cartas</h4>${peekList(peekEv.cards)}<p class="hint">Puedes volver a verlas con el botón 👁 de arriba.</p>` : ''}
         <h4>Así quedan las acciones</h4>
         <div class="pricegrid">${G.companies.map((c, ci) => {
@@ -815,6 +997,7 @@
         <button class="primary" id="ok">${G.phase === 'ended' ? 'Ver resultado final' : `Empezar ronda ${sm.round + 1}`}</button>
       </div>`, { center: true });
       setTimeout(() => animateTo(G.companies.map((c) => c.price)), 250);
+      setTimeout(() => fxFor(r.roundEvents), 400);
       document.getElementById('ok').onclick = () => { closeSheet(); resolve(); };
     });
   }
@@ -861,7 +1044,12 @@
   // ======================= FINAL =======================
   function renderFinal() {
     stopTimer();
+    recordGame();
     const rk = E.ranking(G);
+    const goalsHtml = G.goalResults ? `<h2 class="fh">🎯 Objetivos secretos</h2><div class="goals">${G.goalResults.map((g) =>
+      `<div class="${g.done ? 'ok' : ''}"><b>${esc(G.players[g.pid].name)}</b><span>${esc(g.text)}</span><em>${g.done ? `✅ +${fmt(g.bonus)} €` : '❌'}</em></div>`).join('')}</div>` : '';
+    const achHtml = (G.newAch || []).length ? `<h2 class="fh">🏅 Logros nuevos</h2><div class="goals">${G.newAch.map((x) =>
+      x.list.map((id) => { const a = ACH.find((q) => q.id === id); return `<div class="ok"><b>${esc(x.name)}</b><span>${a.ico} ${esc(a.name)}: ${esc(a.desc)}</span></div>`; }).join('')).join('')}</div>` : '';
     const hist = [G.companies.map(() => G.settings.startPrice), ...G.history];
     const W = 320, H = 200, n = Math.max(1, hist.length - 1);
     const x = (i) => (i / n) * (W - 20) + 10;
@@ -871,6 +1059,7 @@
       <h1 class="logo">Fin de la partida</h1>
       <p class="tagline">${G.round - 1} rondas · ${G.cardsDrawn} cartas</p>
       ${rk.map((r, i) => `<div class="rank ${i === 0 ? 'first' : ''}"><span>${i + 1}. ${esc(r.name)}</span><span>${fmt(r.wealth)} €</span></div>`).join('')}
+      ${goalsHtml}${achHtml}
       <h2 style="font-size:14px;color:var(--muted);margin:20px 0 8px">Evolución de las acciones</h2>
       <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
         <line x1="10" x2="${W - 10}" y1="${y(1000)}" y2="${y(1000)}" stroke="rgba(232,183,74,.4)" stroke-dasharray="4 4"/>${paths}</svg>
@@ -881,7 +1070,7 @@
       <button class="secondary" id="stats2">🏆 Récords</button>
       <button class="secondary" id="home">Menú principal</button>
     </div>`;
-    recordGame();
+    if (rk[0] && isMine(G.players[rk[0].id])) setTimeout(() => FX.rain(40), 300);
     document.getElementById('share').onclick = shareWhatsApp;
     document.getElementById('copy').onclick = copyShare;
     document.getElementById('stats2').onclick = showStats;
@@ -995,10 +1184,11 @@
     }
     if (pa.kind === 'picks' && a.t === 'picks') {
       const desc = E.pendingCard(G);
-      const ok = desc && desc.choices.every((c) => a.picks && Number.isInteger(a.picks[c.key]) && a.picks[c.key] >= 0 && a.picks[c.key] < G.companies.length);
+      const ok = desc && desc.choices.every((c) => a.picks && Number.isInteger(a.picks[c.key]) && a.picks[c.key] >= 0 && a.picks[c.key] < (c.player ? G.players.length : G.companies.length));
       if (ok) finishPending(a.picks);
     }
     if (pa.kind === 'next' && a.t === 'next') finishPending();
+    if (pa.kind === 'bid' && a.t === 'bid') finishPending(Math.max(0, +a.amount || 0));
   }
   function finishPending(v) {
     const pa = ON && ON.pendingAct;
@@ -1012,7 +1202,8 @@
     return new Promise((res) => {
       ON.pendingAct = { pid: p.id, kind, res, since: Date.now(), awaySince: null };
       ON.deadline = kind === 'next' ? null : Date.now() + TURN_MS;
-      if (kind !== 'next') setPanel(() => waitingPanel(p));
+      if (kind === 'bid') setPanel(() => waitingPanel(G.players[G.auctionTurn]));
+      else if (kind !== 'next') setPanel(() => waitingPanel(p));
       save();
     });
   }
@@ -1041,13 +1232,14 @@
         if (gone) { Bots.playTrades(G); toast(`${p.name} no está: juega un bot por él`); } else toast(`Se acabó el tiempo de ${p.name}`);
         finishPending();
       } else if (pa.kind === 'picks') finishPending(Bots.choosePicks(G, G.current));
+      else if (pa.kind === 'bid') finishPending(0);
       else if (gone) finishPending();
     }, 1000);
   }
 
   function settingsSummary() {
     const dur = cfg.mode === 'rounds' ? `${cfg.roundLimit} rondas` : `${cfg.timeLimitMin} min`;
-    return `${cfg.numCompanies} empresas · ${dur} · suelo ${cfg.floorPay === 'drop' ? 'lo que baje' : fmt(cfg.floorPay)} · ${fmt(cfg.startCash)} € iniciales · ${cfg.bankruptcy ? 'con' : 'sin'} bancarrota`;
+    return `${cfg.numCompanies} empresas · ${dur} · suelo ${cfg.floorPay === 'drop' ? 'lo que baje' : fmt(cfg.floorPay)} · ${fmt(cfg.startCash)} € iniciales · ${cfg.bankruptcy ? 'con' : 'sin'} bancarrota${EXTRAS.some((x) => cfg[x[0]] && x[0] !== 'fx' && x[0] !== 'achievements') ? ' · extras ' + EXTRAS.filter((x) => cfg[x[0]] && x[0] !== 'fx' && x[0] !== 'achievements').map((x) => x[1].split(' ')[0]).join('') : ''}`;
   }
 
   function startOnlineGame() {
@@ -1064,6 +1256,7 @@
       mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
       floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
       bankruptcy: !!cfg.bankruptcy, rescueCash: 1000,
+      attacks: !!cfg.attacks, auctions: !!cfg.auctions, chains: !!cfg.chains, doubleFinal: !!cfg.doubleFinal, goals: !!cfg.goals,
     }, players);
     G.online = ON.code;
     ON.inGame = true;
@@ -1130,7 +1323,7 @@
         <button class="primary whats" id="lb-invite">Invitar por WhatsApp</button>
         <div class="panel"><h2>Jugadores (${list.length}/6)</h2>
           <div class="lobbylist">${list.map((p, i) => `<div><span>${p.bot ? '🤖' : '🙂'} ${esc(p.name)}${p.host ? ' <small>(tú, anfitrión)</small>' : ''}</span>
-            ${p.bot ? `<button class="icon-btn" data-delbot="${i - (list.length - ON.bots.length)}" aria-label="Quitar">✕</button>` : '<span class="ok">●</span>'}</div>`).join('')}</div>
+            ${p.bot ? `<select class="botlvl" data-botlvl="${i - (list.length - ON.bots.length)}">${[['facil', 'Fácil'], ['normal', 'Normal'], ['dificil', 'Difícil']].map(([v, l]) => `<option value="${v}" ${p.bot === v ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="icon-btn" data-delbot="${i - (list.length - ON.bots.length)}" aria-label="Quitar">✕</button>` : '<span class="ok">●</span>'}</div>`).join('')}</div>
           ${list.length < 6 ? '<button class="ghost" id="lb-bot">+ Añadir bot</button>' : ''}
           <p class="hint">Los que tengan el código aparecerán aquí al entrar.</p>
         </div>
@@ -1161,6 +1354,7 @@
       ON.bots.push({ name: botNames.find((n) => !used.has(n)) || 'Bot', level: 'normal' });
       pushLobby(); renderLobby();
     };
+    app.querySelectorAll('[data-botlvl]').forEach((b) => (b.onchange = () => { ON.bots[+b.dataset.botlvl].level = b.value; pushLobby(); renderLobby(); }));
     app.querySelectorAll('[data-delbot]').forEach((b) => (b.onclick = () => { ON.bots.splice(+b.dataset.delbot, 1); pushLobby(); renderLobby(); }));
     if ($('lb-start')) $('lb-start').onclick = () => { if (lobbyPlayers().length >= 2) startOnlineGame(); };
     $('lb-leave').onclick = () => { if (ON.host) netSend({ t: 'closed' }); leaveRoom(); renderSetup(); };
@@ -1177,6 +1371,17 @@
     if (rs && rs.seq !== ON.roundSeen) {
       ON.roundSeen = rs.seq;
       if (ON.roundSeen > 0) showRoundEnd(rs.r);
+    }
+    const au = ON.ui && ON.ui.auction;
+    if (au && au.seq !== ON.auctionSeen) { ON.auctionSeen = au.seq; showAuctionResult(au.res); }
+    if (G.auction && G.auctionTurn !== null && G.auctionTurn !== undefined) {
+      const bp = G.players[G.auctionTurn];
+      if (isMine(bp) && ON.bidSent !== G.round + ':' + bp.id) {
+        ON.bidSent = G.round + ':' + bp.id;
+        askBid(bp, false).then((amount) => netSend({ t: 'act', device: myDevice, a: { t: 'bid', amount } }));
+      }
+      setPanel(() => waitingPanel(bp));
+      return;
     }
     const p = G.players[G.current];
     const mine = isMine(p);
@@ -1226,7 +1431,7 @@
     return `<div class="turnbox">${steps(stepNo)}
       <div class="bigturn">${p.isBot ? '🤖' : '🙂'} Juega <b>${esc(p.name)}</b></div>
       ${G.turnOps && G.turnOps.length ? `<div class="ops">${esc(opsText(G.turnOps))}</div>` : ''}
-      <p class="hint">${p.isBot ? 'El bot está jugando…' : away ? 'Se ha desconectado: si no vuelve, juega un bot por él.' : G.phase === 'card' ? 'Está eligiendo las acciones de la carta…' : 'Está comprando y vendiendo en su móvil…'}
+      <p class="hint">${G.auction ? 'Está pujando en la subasta (puja secreta)…' : p.isBot ? 'El bot está jugando…' : away ? 'Se ha desconectado: si no vuelve, juega un bot por él.' : G.phase === 'card' ? 'Está eligiendo las acciones de la carta…' : 'Está comprando y vendiendo en su móvil…'}
         ${remote || (ON && !ON.host && !p.isBot) ? ' <b id="cd"></b>' : ''}</p>
       ${ON && !ON.host ? '<p class="hint neg hidden" id="hostaway">El anfitrión se ha desconectado. Esperando a que vuelva…</p>' : ''}
     </div>`;

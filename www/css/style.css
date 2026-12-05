@@ -391,3 +391,37 @@ button.online { background: #1d6fd1; border-color: #1d6fd1; color: #fff; }
 .manual { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .manual label { font-size: 14px; color: var(--muted); }
 .manual input { width: 96px; font-size: 17px; padding: 8px 10px; border-radius: 10px; border: 1.5px solid rgba(0,0,0,.15); text-align: center; background: var(--card, #fff); color: inherit; }
+
+/* v0.11: extras */
+button.quick { margin: 0 0 14px; }
+.xrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.xrow > div:first-child { flex: 1; min-width: 0; }
+.xrow b { display: block; font-size: 15px; }
+.xrow small { display: block; font-size: 12px; color: var(--muted); line-height: 1.3; margin-top: 2px; }
+.xrow .seg { flex: 0 0 120px; margin: 0; }
+.banner.fire { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: linear-gradient(90deg, #ff7a00, #e30613); color: #fff; font-weight: 800; text-align: center; font-size: 14px; }
+.goalbox { margin: 6px 0 10px; padding: 8px 12px; border-radius: 12px; background: rgba(123,63,228,.1); border: 1.5px dashed #7b3fe4; font-size: 14px; }
+.goalbox small { opacity: .7; }
+.pickgrid.players { grid-template-columns: repeat(2, 1fr); }
+.pickgrid.players button { background: var(--card, #fff); color: inherit; border: 2px solid rgba(0,0,0,.12); font-weight: 700; }
+.pickgrid.players button.on { border-color: var(--gold, #e0b23a); background: rgba(224,178,58,.18); }
+.chainnews { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: rgba(11,94,215,.08); border: 1.5px solid rgba(11,94,215,.35); font-size: 14px; line-height: 1.45; }
+.chainnews div + div { margin-top: 6px; }
+.rain { position: fixed; inset: 0; pointer-events: none; z-index: 80; overflow: hidden; }
+.rain span { position: absolute; top: -40px; animation: fall 2.2s linear forwards; }
+@keyframes fall { to { transform: translateY(110vh) rotate(260deg); } }
+.lot { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px; border-radius: 12px; background: rgba(0,0,0,.04); }
+.lot b { display: block; } .lot small { display: block; color: var(--muted); }
+.auction .bidq { margin: 8px 0 12px; }
+.auction .bigin { margin-top: 8px; }
+.fh { font-size: 14px; color: var(--muted); margin: 20px 0 8px; }
+.goals > div { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 6px; border-radius: 12px; background: var(--card, #fff); font-size: 14px; }
+.goals > div.ok { border: 1.5px solid #1e9e57; }
+.goals em { font-style: normal; font-weight: 700; color: var(--up); }
+.achlist > div { padding: 8px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.achlist > div > span { float: right; color: var(--muted); font-size: 13px; }
+.achicons { margin-top: 4px; font-size: 20px; letter-spacing: 2px; }
+.achicons span { filter: grayscale(1); opacity: .25; } .achicons span.on { filter: none; opacity: 1; }
+.achhelp { font-size: 13px; margin: 8px 0; } .achhelp div { padding: 3px 0; }
+.botlvl { font-size: 13px; padding: 4px 6px; border-radius: 8px; margin-right: 6px; }
+.pickgrid.players button { opacity: 1; }

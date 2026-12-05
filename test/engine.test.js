@@ -165,6 +165,7 @@ test('modo rondas termina tras la carta de fin de la última ronda', () => {
 
 test('todas las cartas de tirada mueven al menos 3 acciones (con 6 empresas)', () => {
   for (const [i, raw] of E.Cards.TURN_CARDS.entries()) {
+    if (raw.attack) continue;
     const s = mk();
     s.companies.forEach((c, k) => (c.price = 600 + k * 200));
     const card = E.concretize(raw, E.randomMap(s, raw));
@@ -280,5 +281,76 @@ test('sin bancarrota nadie baja de 1.000 de fortuna', () => {
     E.playCard(s, card.choices ? Bots.choosePicks(s, s.current) : null);
     E.endTurn(s, 0);
     for (const pl of s.players) assert.ok(E.wealth(s, pl) >= 1000, `${pl.name} ${E.wealth(s, pl)}`);
+  }
+});
+
+test('cartas de ataque: Hacienda, demanda y OPA hostil', () => {
+  const s = E.createGame({ attacks: true }, [{ name: 'A' }, { name: 'B' }], 3, 0);
+  const [a, b] = s.players;
+  const att = (title) => E.Cards.TURN_CARDS.find((c) => c.title === title);
+  a.cash = 5000; b.cash = 10000; b.shares[2] = 10;
+  E.applyEffects(s, att('Inspección de Hacienda'), { v: b.id === s.current ? a.id : b.id });
+  const victim = s.players[s.current === a.id ? b.id : a.id];
+  assert.ok(victim.cash % 100 === 0);
+  const s2 = E.createGame({ attacks: true, drawStarter: false }, [{ name: 'A' }, { name: 'B' }], 3, 0);
+  s2.players[0].cash = 5000; s2.players[1].cash = 10000;
+  E.applyEffects(s2, att('Demanda judicial'), { v: 1 });
+  assert.equal(s2.players[0].cash, 6000); assert.equal(s2.players[1].cash, 9000);
+  s2.players[1].shares[1] = 10;
+  E.applyEffects(s2, att('OPA hostil'), { v: 1 });
+  assert.equal(s2.players[0].shares[1], 5); assert.equal(s2.players[1].shares[1], 5);
+  assert.ok(E.eligibleTurnCards(6, true).length > E.eligibleTurnCards(6).length);
+});
+
+test('subasta: gana la puja más alta y paga', () => {
+  const s = E.createGame({ drawStarter: false }, [{ name: 'A' }, { name: 'B' }], 4, 0);
+  const a = E.openAuction(s);
+  E.placeBid(s, 0, a.minBid); E.placeBid(s, 1, a.minBid + 500);
+  const r = E.closeAuction(s);
+  assert.equal(r.winner, 1);
+  assert.equal(s.players[1].shares[a.ci], a.qty);
+  assert.equal(s.players[1].cash, 3000 - r.amount);
+});
+
+test('ronda final doble, eventos en cadena y objetivos secretos', () => {
+  const s = E.createGame({ doubleFinal: true, chains: true, goals: true, roundLimit: 6, drawStarter: false }, [{ name: 'A', isBot: true }, { name: 'B', isBot: true }], 11, 0);
+  assert.ok(s.players.every((p) => p.goal && p.goal.text));
+  let news = 0, end = null;
+  while (s.phase !== 'ended') {
+    if (s.phase === 'trade') { Bots.playTrades(s); E.startTurn(s); }
+    if (s.phase === 'card') E.playCard(s, E.pendingCard(s).choices ? Bots.choosePicks(s, s.current) : null);
+    if (s.phase === 'played') {
+      if (s.round === 6 && s.current === 0) {
+        const before = s.companies[0].price;
+        const ev = E.applyEffects(JSON.parse(JSON.stringify(s)), { effects: [{ target: 0, op: 'add', value: 100 }] });
+        assert.equal(ev[0].to - before, Math.min(200, 2500 - before));
+      }
+      const r = E.endTurn(s, 0);
+      if (r.chainNews) news += r.chainNews.length;
+      if (r.ended) end = r;
+    }
+  }
+  assert.ok(news > 0);
+  assert.equal(end.goals.length, 2);
+  for (const g of end.goals) assert.equal(g.done, E.goalDone(s, s.players[g.pid]) || g.done);
+});
+
+test('partidas con todas las opciones y bots difíciles terminan bien', () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const s = E.createGame({ attacks: true, chains: true, doubleFinal: true, goals: true, bankruptcy: false, roundLimit: 8 },
+      ['dificil', 'normal', 'facil'].map((l, i) => ({ name: 'B' + i, isBot: true, level: l })), seed, 0);
+    while (s.phase !== 'ended') {
+      if (s.phase === 'trade') { Bots.playTrades(s); E.startTurn(s); }
+      if (s.phase === 'card') E.playCard(s, E.pendingCard(s).choices ? Bots.choosePicks(s, s.current) : null);
+      if (s.phase === 'played') {
+        const r = E.endTurn(s, 0);
+        if (r.roundEnd && s.phase !== 'ended' && r.roundSummary.round % 2 === 0) {
+          E.openAuction(s);
+          s.players.forEach((p) => E.placeBid(s, p.id, Bots.auctionBid(s, p.id)));
+          E.closeAuction(s);
+        }
+      }
+    }
+    for (const p of s.players) { assert.ok(p.cash >= 0); assert.ok(p.cash % 100 === 0, p.cash); assert.ok(p.shares.every((q) => q >= 0)); }
   }
 });

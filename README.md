@@ -47,7 +47,7 @@ Cada cambio en `main` compila el APK en GitHub Actions y lo publica en la releas
 - `www/js/net.js`: conexión online (Supabase Realtime; con `?net=local` usa BroadcastChannel para pruebas). `test/online.e2e.js` prueba una partida online completa (CI: «Prueba online»).
 
 - `www/js/engine.js`: motor del juego, sin dependencias del navegador (servirá también para el modo online).
-- `www/js/cards.js`: mazos de cartas (74 de tirada, 63 de ellas con elección, y 15 de mercado de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
+- `www/js/cards.js`: mazos de cartas (74 de tirada (63 con elección) + 6 de ataque opcionales, y 40 de mercado de fin de ronda). Para añadir o cambiar cartas basta con editar este archivo.
 - `www/js/bots.js`: bots *fácil* (al azar) y *normal* (calcula lo que espera ganar con las cartas posibles).
 - `www/js/ui.js`, `www/css/style.css`: interfaz.
 - `android/`: proyecto Android generado con Capacitor.

@@ -35,7 +35,7 @@
     return picks;
   }
 
-  function expectedDeltas(state) {
+  function expectedDeltas(state, hard) {
     const n = state.companies.length;
     const avgOf = (cards) => {
       const sum = new Array(n).fill(0);
@@ -55,10 +55,24 @@
     const rngB = state.rng;
     const turn = avgOf(E.eligibleTurnCards(n).map((i) => E.concretize(Cards.TURN_CARDS[i], E.randomMap(state, Cards.TURN_CARDS[i]))));
     state.rng = rngB;
-    const round = avgOf(Cards.ROUND_CARDS);
+    const rngC = state.rng;
+    const round = avgOf(Cards.ROUND_CARDS.map((c) => E.concretize(c, E.randomMap(state, c))));
+    state.rng = rngC;
     const players = state.players.length;
     // Antes de mi próximo turno salen ~1 carta por jugador y 1 de fin de ronda.
-    return turn.map((v, i) => v * players + round[i]);
+    const base = turn.map((v, i) => v * players + round[i]);
+    // El bot difícil usa la información privilegiada (las cartas enseñadas que aún no han salido).
+    if (hard && state.peek && state.peek.cards) {
+      const left = state.turnDeck.slice(0, Math.max(0, state.peek.cards.length - (state.cardsDrawn - state.peek.at)));
+      const known = left.slice(0, players).map((e) => E.concretize(Cards.TURN_CARDS[e.idx], e.map));
+      if (known.length) {
+        const rngD = state.rng;
+        const k = avgOf(known).map((v) => v * known.length);
+        state.rng = rngD;
+        return base.map((v, i) => k[i] + (v - turn[i] * known.length));
+      }
+    }
+    return base;
   }
 
   // Ejecuta las compras/ventas del bot actual. Devuelve la lista de operaciones hechas.
@@ -79,22 +93,23 @@
       return ops;
     }
 
-    const ev = expectedDeltas(state);
+    const hard = p.level === 'dificil';
+    const ev = expectedDeltas(state, hard);
     const ratio = ev.map((v, i) => v / state.companies[i].price);
     // 1) vender lo que se espera que pierda valor
     state.companies.forEach((c, ci) => {
-      if (p.shares[ci] > 0 && ratio[ci] < -0.02) doSell(ci, p.shares[ci]);
+      if (p.shares[ci] > 0 && ratio[ci] < (hard ? 0 : -0.02)) doSell(ci, p.shares[ci]);
     });
     // 2) reserva para penalizaciones de acciones que se quedan cerca del suelo
     const risk = state.companies.reduce((sum, c, ci) => sum + (c.price <= 300 ? p.shares[ci] * (state.settings.floorPay === 'drop' ? 500 : state.settings.floorPay) : 0), 0);
     const total = E.wealth(state, p);
-    let budget = Math.max(0, p.cash - risk - Math.max(200, total * 0.15));
+    let budget = Math.max(0, p.cash - risk - Math.max(200, total * (hard ? 0.08 : 0.15)));
     // 3) comprar las mejores opciones con rentabilidad esperada positiva, sin pasar del 40 % del patrimonio en una empresa
-    const best = ratio.map((r, ci) => ({ r, ci })).filter((x) => x.r > 0.03).sort((a, b) => b.r - a.r).slice(0, 3);
+    const best = ratio.map((r, ci) => ({ r, ci })).filter((x) => x.r > (hard ? 0.015 : 0.03)).sort((a, b) => b.r - a.r).slice(0, hard ? 2 : 3);
     best.forEach((b, k) => {
       const price = state.companies[b.ci].price;
       const share = k === best.length - 1 ? 1 : 0.6;
-      const room = Math.max(0, total * 0.4 - p.shares[b.ci] * price);
+      const room = Math.max(0, total * (hard ? 0.55 : 0.4) - p.shares[b.ci] * price);
       const qty = Math.min(E.maxBuy(state, pid, b.ci), Math.floor(Math.min(budget * share, room) / price));
       if (qty > 0) {
         doBuy(b.ci, qty);
@@ -108,7 +123,16 @@
   function choosePicks(state, pid) {
     const card = E.currentCard(state);
     const me = state.players[pid];
+    // Cartas de ataque: contra el que va ganando (el fácil, contra cualquiera)
+    const playerChoices = card.choices.filter((c) => c.player);
+    if (playerChoices.length) {
+      const others = state.players.filter((o) => o.id !== pid);
+      const target = me.level === 'facil' ? others[Math.floor(E.nextRandom(state) * others.length)]
+        : others.slice().sort((a, b) => E.wealth(state, b) - E.wealth(state, a))[0];
+      return Object.fromEntries(playerChoices.map((c) => [c.key, target.id]));
+    }
     if (me.level === 'facil') return randomPicks(state, card);
+    const hard = me.level === 'dificil';
     const keys = card.choices.map((c) => c.key);
     const n = state.companies.length;
     const fixed = E.fixedTargets(card);
@@ -122,7 +146,7 @@
         const mine = after[pid] - before[pid];
         const others = sim.players.filter((p) => p.id !== pid).map((p) => after[p.id] - before[p.id]);
         const rivals = others.length ? Math.max(...others) : 0;
-        const score = mine - 0.4 * rivals;
+        const score = mine - (hard ? 0.9 : 0.4) * rivals;
         if (!best || score > best.score) best = { score, picks: { ...picks } };
         return;
       }
@@ -137,7 +161,20 @@
     return best.picks;
   }
 
-  const api = { playTrades, choosePicks, expectedDeltas };
+  // Puja de un bot en la subasta (0 = no puja).
+  function auctionBid(state, pid) {
+    const a = state.auction;
+    const p = state.players[pid];
+    if (!a) return 0;
+    const ev = expectedDeltas(state, p.level === 'dificil')[a.ci];
+    const fair = a.qty * Math.max(100, a.price + ev);
+    const r = E.nextRandom(state);
+    const f = p.level === 'facil' ? 0.45 + 0.4 * r : p.level === 'dificil' ? 0.8 + 0.15 * r : 0.6 + 0.3 * r;
+    const bid = Math.min(fair * f, p.cash * (p.level === 'dificil' ? 0.7 : 0.5));
+    return bid >= a.minBid ? Math.floor(bid / 100) * 100 : 0;
+  }
+
+  const api = { playTrades, choosePicks, expectedDeltas, auctionBid };
   if (isNode) module.exports = api;
   else root.BolsaBots = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

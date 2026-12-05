@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.11.0
+
+- **40 cartas de fin de ronda** (antes 15). Casi todas son moderadas y mueven solo 1, 2 o 3 acciones elegidas al azar. Unas pocas son muy agresivas (Lunes negro, Crisis de deuda, Crac sectorial…) o muy positivas (Martes de euforia, Mercado alcista, Pelotazo…).
+- Nuevo panel **Extras** en el inicio, todos activados por defecto y cada uno se puede quitar:
+  - ⚔️ **Ataques entre jugadores:** cartas para mandar a Hacienda a otro jugador (paga el 20 % de su dinero), demandarle (te paga el 10 %) o lanzarle una OPA hostil (le compras la mitad de su mayor paquete al precio del tablero).
+  - 🔨 **Subastas:** cada 2 rondas se subasta un paquete de acciones a sobre cerrado; gana la puja más alta.
+  - 🫧 **Eventos en cadena:** burbujas que suben 3 rondas y luego estallan, y rumores que se cumplen la ronda siguiente.
+  - 🔥 **Ronda final doble:** en la última ronda las subidas, bajadas y dividendos valen el doble.
+  - 🎯 **Objetivos secretos:** cada jugador tiene uno; si lo cumple, cobra un 20 % más al final.
+  - 🔊 **Sonidos y vibración:** monedas, lluvia de billetes en los cobros grandes y vibración en los golpes.
+  - 🏅 **Logros:** 14 logros que se guardan en los récords (Millonario, Tiburón, Remontada, Mano de hierro…).
+- **Bot difícil:** usa la información privilegiada, arriesga más y ataca al que va ganando. También se puede elegir el nivel de los bots en las salas online.
+- **Partida rápida:** un botón para jugar al momento contra 2 bots, 5 rondas.
+
 ## 0.10.0
 
 - Nuevo logo (saco de dinero con la flecha verde): icono del móvil, pantalla de carga e inicio del juego.

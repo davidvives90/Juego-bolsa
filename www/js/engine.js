@@ -22,6 +22,11 @@
     maxBuyPerTurn: 0,       // máximo de acciones que se pueden comprar por turno (0 = sin límite)
     cardLimit: 25,
     timeLimitMin: 60,
+    attacks: false,         // cartas de ataque entre jugadores
+    auctions: false,        // subasta de un paquete de acciones cada 2 rondas (la lleva la interfaz)
+    chains: false,          // eventos en cadena: burbujas y rumores
+    doubleFinal: false,     // en la última ronda los movimientos valen el doble
+    goals: false,           // objetivos secretos con premio al final
     bankruptcy: true,       // false = nadie se queda sin nada: si su fortuna baja de rescueCash, el banco le completa hasta esa cifra
     rescueCash: 1000,
   };
@@ -51,16 +56,18 @@
   function numericTargets(card) {
     return [...new Set(card.effects.map((e) => e.target).filter((t) => typeof t === 'number'))].sort((a, b) => a - b);
   }
+  const companyChoices = (card) => (card.choices || []).filter((c) => !c.player);
   function isEligible(card, n) {
-    return numericTargets(card).length + ((card.choices && card.choices.length) || 0) <= n;
+    return numericTargets(card).length + companyChoices(card).length <= n;
   }
-  function eligibleTurnCards(n) {
-    return Cards.TURN_CARDS.map((c, i) => i).filter((i) => isEligible(Cards.TURN_CARDS[i], n));
+  // withAttacks: incluir las cartas de ataque (solo en el mazo de la partida si la opción está activada).
+  function eligibleTurnCards(n, withAttacks) {
+    return Cards.TURN_CARDS.map((c, i) => i).filter((i) => isEligible(Cards.TURN_CARDS[i], n) && (!Cards.TURN_CARDS[i].attack || withAttacks));
   }
   // Mazo de tirada: cada entrada lleva ya asignadas sus empresas, para que la
   // "información privilegiada" pueda enseñar las próximas cartas tal y como saldrán.
   function shuffledEligible(state) {
-    const ids = eligibleTurnCards(state.companies.length);
+    const ids = eligibleTurnCards(state.companies.length, !!state.settings.attacks && state.players.length > 1);
     return shuffled(state, ids.length).map((k) => ({ idx: ids[k], map: randomMap(state, Cards.TURN_CARDS[ids[k]]) }));
   }
   function ensureDeck(state, n) {
@@ -112,6 +119,7 @@
         device: p.device || null,
         cash: s.startCash,
         shares: Cards.COMPANIES.slice(0, nCompanies(s)).map(() => 0),
+        track: { sold: 0, maxPayout: 0, floorPaid: 0, rescued: 0, auctions: 0, attacks: 0, wasLast: false },
       })),
       current: 0,
       round: 1,
@@ -133,6 +141,8 @@
     state.roundDeck = shuffled(state, Cards.ROUND_CARDS.length);
     state.roundStart = state.companies.map((c) => c.price);
     state.roundStartWealth = state.players.map((p) => wealth(state, p));
+    state.chains = [];
+    if (s.goals) state.players.forEach((p) => { p.goal = makeGoal(state); });
     return state;
   }
 
@@ -179,6 +189,7 @@
     if (qty > p.shares[ci]) throw new Error('No tienes tantas acciones');
     p.shares[ci] -= qty;
     p.cash += qty * state.companies[ci].price;
+    if (p.track) p.track.sold += qty;
     recordOp(state, 'sell', ci, qty);
     log(state, `${p.name} vende ${qty} ${state.companies[ci].short} a ${fmt(state.companies[ci].price)}`);
   }
@@ -275,6 +286,7 @@
       if (w < min) {
         const amount = min - w;
         p.cash += amount;
+        if (p.track) p.track.rescued += 1;
         events.push({ type: 'rescue', pid: p.id, amount });
         log(state, `${p.name} recibe ${amount} de rescate del banco`);
       }
@@ -313,6 +325,7 @@
       }
     }
     const forgiven = debt;
+    if (p.track) p.track.floorPaid += 1;
     events.push({ type: 'penalty', pid: p.id, ci, perShare, owed, amount: owed - forgiven, sold, forgiven });
     log(state, `${p.name} paga ${fmt(owed - forgiven)} por ${q} ${c.short} bajo 100` +
       (sold.length ? ` (vende ${sold.map((x) => `${x.qty} ${state.companies[x.ci].short}`).join(', ')})` : ''));
@@ -331,6 +344,7 @@
         if (p.shares[ci] > 0) {
           const amount = excess * p.shares[ci];
           p.cash += amount;
+          if (p.track) p.track.maxPayout = Math.max(p.track.maxPayout, amount);
           events.push({ type: 'payout', pid: p.id, ci, perShare: excess, amount });
           log(state, `${p.name} cobra ${fmt(amount)} por el exceso de ${c.short} sobre 2.500`);
         }
@@ -347,9 +361,47 @@
     events.push({ type: 'move', ci, from, to, raw });
   }
 
+  const isFinalRound = (state) => !!state.settings.doubleFinal && state.settings.mode === 'rounds' && state.round === state.settings.roundLimit;
+  const roundDown = (v) => Math.floor(v / STEP) * STEP;
+
+  // Cartas de ataque: el jugador que gira (state.current) contra el elegido.
+  function applyAttack(state, e, picks, events) {
+    const att = state.players[state.current];
+    const v = state.players[picks && picks[e.target.player]];
+    if (!v || v.id === att.id) return;
+    if (att.track) att.track.attacks += 1;
+    if (e.op === 'audit') {
+      const amount = roundDown((v.cash * e.value) / 100);
+      v.cash -= amount;
+      events.push({ type: 'tax', pid: v.id, amount, audit: true });
+      log(state, `${att.name} manda a Hacienda a ${v.name}: paga ${fmt(amount)}`);
+    } else if (e.op === 'sue') {
+      const amount = roundDown((v.cash * e.value) / 100);
+      v.cash -= amount; att.cash += amount;
+      events.push({ type: 'sue', pid: v.id, amount: -amount, by: att.id });
+      events.push({ type: 'sue', pid: att.id, amount, from: v.id });
+      log(state, `${att.name} gana la demanda a ${v.name}: cobra ${fmt(amount)}`);
+    } else if (e.op === 'raid') {
+      // OPA hostil: compra la mitad de la empresa en la que el otro tiene más valor, al precio del tablero
+      let best = -1;
+      v.shares.forEach((q, ci) => { if (q > 0 && (best < 0 || q * state.companies[ci].price > v.shares[best] * state.companies[best].price)) best = ci; });
+      if (best < 0) { events.push({ type: 'raid', pid: att.id, from: v.id, ci: null, qty: 0, amount: 0 }); return; }
+      const price = state.companies[best].price;
+      const qty = Math.min(Math.floor((v.shares[best] * e.value) / 100) || 1, Math.floor(att.cash / price));
+      if (qty <= 0) { events.push({ type: 'raid', pid: att.id, from: v.id, ci: best, qty: 0, amount: 0 }); return; }
+      v.shares[best] -= qty; att.shares[best] += qty;
+      v.cash += qty * price; att.cash -= qty * price;
+      events.push({ type: 'raid', pid: att.id, from: v.id, ci: best, qty, amount: qty * price });
+      log(state, `${att.name} lanza una OPA hostil a ${v.name}: le compra ${qty} ${state.companies[best].short}`);
+    }
+  }
+
   function applyEffects(state, card, picks) {
     const events = [];
-    for (const e of card.effects) {
+    const k = isFinalRound(state) ? 2 : 1; // ronda final doble
+    for (const e0 of card.effects) {
+      const e = k === 2 && ['add', 'dividend', 'bonus', 'toward'].includes(e0.op) ? { ...e0, value: e0.value * 2 } : e0;
+      if (e.target && typeof e.target === 'object' && 'player' in e.target) { applyAttack(state, e, picks, events); continue; }
       if (e.op === 'tax') {
         for (const p of state.players) {
           const amount = Math.floor((p.cash * e.value) / 100 / STEP) * STEP; // siempre múltiplo de 100
@@ -442,7 +494,11 @@
     const card = currentCard(state);
     if (card.choices && card.choices.length) {
       picks = picks || {};
-      const chosen = card.choices.map((c) => picks[c.key]);
+      for (const c of card.choices.filter((x) => x.player)) {
+        const v = picks[c.key];
+        if (!Number.isInteger(v) || v < 0 || v >= state.players.length || v === state.current) throw new Error('Elige a otro jugador');
+      }
+      const chosen = companyChoices(card).map((c) => picks[c.key]);
       if (chosen.some((v) => v === undefined || v < 0 || v >= state.companies.length)) throw new Error('Elección incompleta');
       if (chosen.some((v) => fixedTargets(card).includes(v))) throw new Error('Esa empresa ya tiene un movimiento fijo en esta carta');
       if (new Set(chosen).size !== chosen.length) throw new Error('Las empresas elegidas deben ser distintas');
@@ -463,6 +519,120 @@
     return { turnCard, turnEvents, moves, player: state.current };
   }
 
+  // --- Eventos en cadena (opcional): burbujas y rumores que duran varias rondas ---
+  function runChains(state, events) {
+    const news = [];
+    const name = (ci) => state.companies[ci].short;
+    state.chains = state.chains || [];
+    for (const c of state.chains.slice()) {
+      if (c.type === 'bubble') {
+        if (c.left > 0) {
+          movePrice(state, c.ci, state.companies[c.ci].price + 300, events);
+          c.left -= 1;
+          news.push(c.left > 0 ? `🫧 La burbuja de ${name(c.ci)} sigue hinchándose: sube 300 (estalla dentro de ${c.left + 1} rondas)` : `🫧 La burbuja de ${name(c.ci)} sube 300 por última vez… ¡la próxima ronda estalla!`);
+        } else {
+          movePrice(state, c.ci, state.companies[c.ci].price - 1200, events);
+          news.push(`💥 ¡Estalla la burbuja de ${name(c.ci)}! Baja 1.200`);
+          state.chains.splice(state.chains.indexOf(c), 1);
+        }
+      } else if (c.type === 'rumor' && c.due === state.round) {
+        movePrice(state, c.ci, state.companies[c.ci].price + c.sign * 600, events);
+        news.push(`📣 Se confirma el rumor de ${name(c.ci)}: ${c.sign > 0 ? 'sube' : 'baja'} 600`);
+        state.chains.splice(state.chains.indexOf(c), 1);
+      }
+    }
+    if (state.chains.length < 2 && nextRandom(state) < 0.4) {
+      const busy = new Set(state.chains.map((c) => c.ci));
+      const free = state.companies.map((_, i) => i).filter((i) => !busy.has(i));
+      if (free.length) {
+        const ci = free[Math.floor(nextRandom(state) * free.length)];
+        if (nextRandom(state) < 0.5) {
+          state.chains.push({ type: 'bubble', ci, left: 3 });
+          news.push(`🫧 Empieza una burbuja en ${name(ci)}: subirá 300 durante 3 rondas y después estallará (−1.200)`);
+        } else {
+          state.chains.push({ type: 'rumor', ci, due: state.round + 1, sign: nextRandom(state) < 0.5 ? 1 : -1 });
+          news.push(`📣 Rumor sobre ${name(ci)}: al final de la próxima ronda se moverá 600… ¿arriba o abajo?`);
+        }
+      }
+    }
+    return news;
+  }
+
+  // --- Subasta (opcional): un paquete de acciones con puja a sobre cerrado ---
+  function openAuction(state) {
+    const n = state.companies.length;
+    const ci = Math.floor(nextRandom(state) * n);
+    const price = state.companies[ci].price;
+    const avg = state.players.reduce((s, p) => s + wealth(state, p), 0) / state.players.length;
+    const qty = Math.max(3, Math.min(200, Math.round((avg * 0.15) / price)));
+    const value = qty * price;
+    state.auction = { ci, qty, price, value, minBid: Math.max(STEP, roundDown(value * 0.5)), bids: {} };
+    return state.auction;
+  }
+  function placeBid(state, pid, amount) {
+    const a = state.auction;
+    if (!a) return;
+    amount = roundDown(Math.max(0, Math.min(amount || 0, state.players[pid].cash)));
+    a.bids[pid] = amount >= a.minBid ? amount : 0;
+  }
+  function closeAuction(state) {
+    const a = state.auction;
+    if (!a) return null;
+    let win = null;
+    for (let i = 0; i < state.players.length; i++) {
+      const b = a.bids[i] || 0;
+      if (b >= a.minBid && b <= state.players[i].cash && (!win || b > win.amount)) win = { pid: i, amount: b };
+    }
+    const res = { ci: a.ci, qty: a.qty, value: a.value, minBid: a.minBid, bids: { ...a.bids }, winner: win ? win.pid : null, amount: win ? win.amount : 0, events: [] };
+    if (win) {
+      const p = state.players[win.pid];
+      p.cash -= win.amount;
+      p.shares[a.ci] += a.qty;
+      if (p.track) p.track.auctions += 1;
+      res.events.push({ type: 'auction', pid: p.id, ci: a.ci, qty: a.qty, amount: -win.amount });
+      log(state, `${p.name} gana la subasta: ${a.qty} ${state.companies[a.ci].short} por ${fmt(win.amount)}`);
+    }
+    state.auction = null;
+    return res;
+  }
+
+  // --- Objetivos secretos (opcional) ---
+  function makeGoal(state) {
+    const n = state.companies.length;
+    const ci = Math.floor(nextRandom(state) * n);
+    const c = state.companies[ci];
+    const sc = state.settings.startCash;
+    const opts = [
+      { id: 'hold', ci, qty: 20, text: `Acaba con al menos 20 acciones de ${c.short}` },
+      { id: 'top', ci, text: `Acaba siendo quien más acciones tiene de ${c.short}` },
+      { id: 'cash', amount: sc * 10, text: `Acaba con al menos ${fmt(sc * 10)} € en efectivo` },
+      { id: 'all', text: 'Acaba con acciones de todas las empresas' },
+      { id: 'total', qty: 60, text: 'Acaba con 60 acciones o más en total' },
+    ];
+    return opts[Math.floor(nextRandom(state) * opts.length)];
+  }
+  function goalDone(state, p) {
+    const g = p.goal;
+    if (!g) return false;
+    switch (g.id) {
+      case 'hold': return p.shares[g.ci] >= g.qty;
+      case 'top': return p.shares[g.ci] > 0 && state.players.every((o) => o.id === p.id || o.shares[g.ci] < p.shares[g.ci]);
+      case 'cash': return p.cash >= g.amount;
+      case 'all': return p.shares.every((q) => q > 0);
+      case 'total': return p.shares.reduce((a, b) => a + b, 0) >= g.qty;
+      default: return false;
+    }
+  }
+  const GOAL_BONUS_PCT = 20;
+  function applyGoals(state) {
+    return state.players.map((p) => {
+      const done = goalDone(state, p);
+      const bonus = done ? Math.max(1000, roundDown((wealth(state, p) * GOAL_BONUS_PCT) / 100)) : 0;
+      p.cash += bonus;
+      return { pid: p.id, text: p.goal ? p.goal.text : '', done, bonus };
+    });
+  }
+
   function endTurn(state, now) {
     if (state.phase !== 'played') throw new Error('No se puede terminar el turno ahora');
     const result = { player: state.current, ops: state.turnOps || [] };
@@ -475,11 +645,13 @@
       result.roundEnd = true;
       if (state.settings.roundCards !== false) {
         const ridx = drawFrom(state, 'roundDeck', Cards.ROUND_CARDS);
-        result.roundCard = describe(state, Cards.ROUND_CARDS[ridx], 'round');
-        result.roundEvents = applyEffects(state, Cards.ROUND_CARDS[ridx], null);
+        const rc = concretize(Cards.ROUND_CARDS[ridx], randomMap(state, Cards.ROUND_CARDS[ridx]));
+        result.roundCard = describe(state, rc, 'round');
+        result.roundEvents = applyEffects(state, rc, null);
       } else {
         result.roundEvents = [];
       }
+      if (state.settings.chains) result.chainNews = runChains(state, result.roundEvents);
       rescueBroke(state, result.roundEvents);
       result.roundSummary = {
         round: state.round,
@@ -491,6 +663,11 @@
         wealthEnd: state.players.map((p) => wealth(state, p)),
       };
       state.roundStartWealth = result.roundSummary.wealthEnd;
+      if (state.players.length > 1) {
+        const last = ranking(state).slice(-1)[0];
+        const half = state.settings.mode === 'rounds' ? state.round >= state.settings.roundLimit / 2 : state.round >= 3;
+        if (half && state.players[last.id].track) state.players[last.id].track.wasLast = true;
+      }
       state.roundFeed = [];
       state.roundStart = state.companies.map((c) => c.price);
       log(state, `Fin de ronda ${state.round}` + (result.roundCard ? `: ${result.roundCard.title}` : ''));
@@ -505,6 +682,7 @@
       (st.mode === 'rounds' && roundClosed && state.round > st.roundLimit) ||
       (st.mode === 'time' && roundClosed && isTimeUp(state, now));
     if (done) {
+      if (state.settings.goals) result.goals = state.goalResults = applyGoals(state);
       state.phase = 'ended';
       result.ended = true;
       result.ranking = ranking(state);
@@ -518,6 +696,9 @@
   function targetLabel(state, target, picks) {
     const name = (i) => state.companies[i].short;
     if (typeof target === 'number') return name(target);
+    if (target && typeof target === 'object' && 'player' in target) {
+      return picks && picks[target.player] !== undefined ? state.players[picks[target.player]].name : 'el jugador que elijas';
+    }
     if (target && target.choose) {
       return picks && picks[target.choose] !== undefined ? name(picks[target.choose]) : 'una a tu elección';
     }
@@ -537,6 +718,9 @@
       case 'tax': return `cada jugador paga el ${e.value} % de su efectivo`;
       case 'bonus': return `cada jugador recibe ${fmt(e.value)}`;
       case 'peek': return `se enseñan las próximas ${e.value} cartas que se van a girar`;
+      case 'audit': return `${t} paga a Hacienda el ${e.value} % de su efectivo`;
+      case 'sue': return `${t} te paga el ${e.value} % de su efectivo`;
+      case 'raid': return `le compras a ${t} la mitad de sus acciones de la empresa en la que más tiene, al precio del tablero`;
       default: return '';
     }
   }
@@ -546,7 +730,9 @@
     const items = card.effects.map((e, i) => ({
       op: e.op, value: e.value, text: lines[i],
       ci: typeof e.target === 'number' ? e.target : (e.target && e.target.choose && picks ? picks[e.target.choose] : null),
-      choose: e.target && e.target.choose ? e.target.choose : null,
+      choose: e.target && e.target.choose ? e.target.choose : e.target && typeof e.target === 'object' && 'player' in e.target ? e.target.player : null,
+      player: !!(e.target && typeof e.target === 'object' && 'player' in e.target),
+      pid: e.target && typeof e.target === 'object' && 'player' in e.target && picks ? picks[e.target.player] : null,
       group: typeof e.target === 'string' ? e.target : null,
       groupLabel: typeof e.target === 'string' ? groupLabel(state, e.target) : null,
     }));
@@ -562,7 +748,7 @@
   const api = {
     MIN_PRICE, MAX_PRICE, STEP, CELLS, DEFAULT_SETTINGS,
     createGame, peekTurnCards, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
-    applyEffects, describe, currentCard, eligibleTurnCards, concretize, randomMap, isTimeUp, fmt, nextRandom, Cards,
+    applyEffects, describe, openAuction, placeBid, closeAuction, goalDone, isFinalRound, currentCard, eligibleTurnCards, concretize, randomMap, isTimeUp, fmt, nextRandom, Cards,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BolsaEngine = api;

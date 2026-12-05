@@ -126,22 +126,66 @@
       effects: [mul(ch('a')), div(ch('b')), add(0, 200)] },
   ];
 
-const ROUND_CARDS = [
-    { title: 'Reparto de dividendos', text: 'Cada acción paga el 10 % de su precio.', effects: [{ target: 'all', op: 'dividendPct', value: 10 }] },
+const div2 = (target) => div(target, 2);
+  const divd = (target, value) => ({ target, op: 'dividend', value });
+  const toward = (target, value) => ({ target, op: 'toward', value });
+  // 40 cartas de fin de ronda. Las que llevan huecos (0, 1, 2) afectan a empresas al azar; la mayoría son
+  // moderadas y mueven solo algunas acciones. Unas pocas son muy agresivas o muy positivas y mueven todas.
+  const ROUND_CARDS = [
+    // --- Muy agresivas (todas o casi todas) ---
     { title: 'Lunes negro', text: 'Todas las acciones bajan 1.000.', effects: [add('all', -1000)] },
-    { title: 'Martes de euforia', text: 'Todas las acciones suben 500.', effects: [add('all', 500)] },
-    { title: 'Dividendo extraordinario', text: 'La acción más cara paga 300 por acción.', effects: [{ target: 'highest', op: 'dividend', value: 300 }] },
-    { title: 'Hacienda', text: 'Cada jugador paga el 10 % de su efectivo.', effects: [{ op: 'tax', value: 10 }] },
-    { title: 'Burbuja especulativa', effects: [add('top3', 700), add('bottom3', -300)] },
-    { title: 'Crisis de deuda', text: 'Todas las acciones se dividen entre 2.', effects: [div('all')] },
-    { title: 'Plan de rescate', text: 'Las acciones en 100 suben 400 y todas suben 100.', effects: [add('atFloor', 400), add('all', 100)] },
-    { title: 'Dividendo fijo', text: 'Cada acción paga 100.', effects: [{ target: 'all', op: 'dividend', value: 100 }] },
+    { title: 'Crisis de deuda', text: 'Todas las acciones se dividen entre 2.', effects: [div2('all')] },
     { title: 'Pánico en la bolsa', effects: [add('top3', -800)] },
-    { title: 'Recuperación', effects: [add('bottom3', 800)] },
-    { title: 'Normalización', text: 'Todas las acciones se acercan 500 a 1.000.', effects: [{ target: 'all', op: 'toward', value: 500 }] },
-    { title: 'Subvención', text: 'Cada jugador recibe 500.', effects: [{ op: 'bonus', value: 500 }] },
-    { title: 'Información privilegiada', text: 'Se enseñan las próximas 5 cartas que se van a girar.', effects: [{ op: 'peek', value: 5 }] },
+    { title: 'Hacienda', text: 'Cada jugador paga el 10 % de su efectivo.', effects: [{ op: 'tax', value: 10 }] },
+    { title: 'Crac sectorial', effects: [div2(0), div2(1)] },
+    // --- Muy positivas ---
+    { title: 'Martes de euforia', text: 'Todas las acciones suben 500.', effects: [add('all', 500)] },
     { title: 'Mercado alcista', text: 'Todas las acciones se multiplican por 1,5.', effects: [mul('all', 1.5)] },
+    { title: 'Recuperación', effects: [add('bottom3', 800)] },
+    { title: 'Reparto de dividendos', text: 'Cada acción paga el 10 % de su precio.', effects: [{ target: 'all', op: 'dividendPct', value: 10 }] },
+    { title: 'Subvención', text: 'Cada jugador recibe 500.', effects: [{ op: 'bonus', value: 500 }] },
+    { title: 'Pelotazo', effects: [mul(0, 2)] },
+    // --- Moderadas, solo algunas acciones ---
+    { title: 'Información privilegiada', text: 'Se enseñan las próximas 5 cartas que se van a girar.', effects: [{ op: 'peek', value: 5 }] },
+    { title: 'Resultados trimestrales', effects: [add(0, 300), add(1, -200)] },
+    { title: 'Fusión bancaria', effects: [add(0, 400), add(1, 200)] },
+    { title: 'Multa de Bruselas', effects: [add(0, -400)] },
+    { title: 'Contrato millonario', effects: [add(0, 500)] },
+    { title: 'Huelga general', effects: [add(0, -300), add(1, -200)] },
+    { title: 'Dividendo a cuenta', effects: [divd(0, 200)] },
+    { title: 'Recompra de acciones', effects: [add(0, 300)] },
+    { title: 'Cambio de rating', effects: [add(0, 200), add(1, -200), add(2, 200)] },
+    { title: 'Rebote técnico', effects: [add('lowest', 400)] },
+    { title: 'Recogida de beneficios', effects: [add('highest', -400)] },
+    { title: 'OPA amistosa', effects: [add(0, 600), add(1, -100)] },
+    { title: 'Escándalo en el consejo', effects: [add(0, -500)] },
+    { title: 'Subida de tipos', effects: [add(0, 300), add(1, -200), add(2, -200)] },
+    { title: 'Bajada de tipos', effects: [add(0, 300), add(1, 200)] },
+    { title: 'Récord de ventas', effects: [add(0, 400), divd(0, 100)] },
+    { title: 'Rotación de cartera', effects: [add(0, 300), add(1, -300)] },
+    { title: 'Dividendo especial', effects: [divd(0, 300)] },
+    { title: 'Ciberataque', effects: [add(0, -400), add(1, 100)] },
+    { title: 'Nuevo consejero delegado', effects: [add(0, 300)] },
+    { title: 'Dimite el presidente', effects: [add(0, -300)] },
+    { title: 'Entra en el IBEX', effects: [add(0, 500), add(1, -200)] },
+    { title: 'Analistas optimistas', effects: [add(0, 200), add(1, 200)] },
+    { title: 'Analistas pesimistas', effects: [add(0, -200), add(1, -200)] },
+    { title: 'Calma en el parqué', effects: [toward(0, 300), toward(1, 300)] },
+    { title: 'Doble o nada', effects: [mul(0, 2), div2(1)] },
+    { title: 'Viento de cola', effects: [mul(0, 1.5)] },
+    { title: 'Tormenta perfecta', effects: [div2(0), add(1, 300)] },
+    { title: 'Dividendos del sector', effects: [divd(0, 100), divd(1, 100)] },
+  ];
+
+  // Cartas de ataque (opcionales): el que gira la carta elige a otro jugador.
+  const pl = (key) => ({ player: key });
+  const ATTACK_CARDS = [
+    { title: 'Inspección de Hacienda', attack: true, choices: [{ key: 'v', label: 'Elige al jugador que inspecciona Hacienda', player: true }],
+      effects: [{ target: pl('v'), op: 'audit', value: 20 }] },
+    { title: 'Demanda judicial', attack: true, choices: [{ key: 'v', label: 'Elige al jugador al que demandas', player: true }],
+      effects: [{ target: pl('v'), op: 'sue', value: 10 }] },
+    { title: 'OPA hostil', attack: true, choices: [{ key: 'v', label: 'Elige al jugador al que le lanzas la OPA', player: true }],
+      effects: [{ target: pl('v'), op: 'raid', value: 50 }] },
   ];
 
   // --- Más influencia de los jugadores (v0.8): al menos el 80 % de las cartas de tirada tienen elección ---
@@ -192,6 +236,8 @@ const ROUND_CARDS = [
     { name: 'Endesa', short: 'ELE', color: '#8b5a2b', text: '#ffffff' },
   ];
 
+  // Las de ataque van al final del mazo de tirada (dos de cada); solo entran si la opción está activada.
+  ATTACK_CARDS.forEach((c) => { TURN_CARDS.push(c); TURN_CARDS.push({ ...c }); });
   const api = { TURN_CARDS, ROUND_CARDS, COMPANIES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BolsaCards = api;
