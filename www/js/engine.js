@@ -22,6 +22,8 @@
     maxBuyPerTurn: 0,       // máximo de acciones que se pueden comprar por turno (0 = sin límite)
     cardLimit: 25,
     timeLimitMin: 60,
+    bankruptcy: true,       // false = nadie se queda sin nada: si su fortuna baja de rescueCash, el banco le completa hasta esa cifra
+    rescueCash: 1000,
   };
 
   // --- RNG con semilla (mulberry32) para partidas reproducibles ---
@@ -263,6 +265,22 @@
    *  1) vende al banco a 100 las acciones de esa empresa, las justas para pagar;
    *  2) si aún no llega, vende sus otras acciones al precio del tablero (de la más barata a la más cara);
    *  3) si ni así llega, paga lo que tiene y el resto de la deuda se perdona. */
+  // Sin bancarrota: quien se queda por debajo del mínimo recibe del banco lo que le falta.
+  function rescueBroke(state, events) {
+    const st = state.settings;
+    if (st.bankruptcy !== false) return;
+    const min = st.rescueCash || 1000;
+    for (const p of state.players) {
+      const w = wealth(state, p);
+      if (w < min) {
+        const amount = min - w;
+        p.cash += amount;
+        events.push({ type: 'rescue', pid: p.id, amount });
+        log(state, `${p.name} recibe ${amount} de rescate del banco`);
+      }
+    }
+  }
+
   function payFloorDebt(state, p, ci, q, perShare, events) {
     const c = state.companies[ci];
     let debt = perShare * q;
@@ -433,6 +451,7 @@
     }
     const turnCard = describe(state, card, 'turn', picks);
     const turnEvents = applyEffects(state, card, picks);
+    rescueBroke(state, turnEvents);
     const moves = summarizeMoves(turnEvents);
     log(state, `${state.players[state.current].name} juega la carta ${turnCard.title}`);
     state.pending = null;
@@ -461,6 +480,7 @@
       } else {
         result.roundEvents = [];
       }
+      rescueBroke(state, result.roundEvents);
       result.roundSummary = {
         round: state.round,
         start: state.roundStart,

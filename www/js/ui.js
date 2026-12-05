@@ -122,7 +122,7 @@
       { name: 'Bot Rita', type: 'facil' },
     ],
     mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorPay: 200, roundCards: true, startCash: 3000,
-    theme: 'light', pace: 'normal', numCompanies: 6,
+    theme: 'light', pace: 'normal', numCompanies: 6, bankruptcy: false,
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
   if (cfg.mode === 'cards') cfg.mode = 'rounds';
@@ -184,6 +184,8 @@
           ${cfg.mode === 'rounds'
             ? seg('roundLimit', [[5, '5'], [10, '10'], [15, '15'], [20, '20']], cfg.roundLimit)
             : seg('timeLimitMin', [[15, '15 min'], [30, '30 min'], [60, '1 hora']], cfg.timeLimitMin)}
+          <div class="manual"><label for="manualIn">${cfg.mode === 'rounds' ? 'O escribe las rondas' : 'O escribe los minutos'}</label>
+            <input id="manualIn" type="number" inputmode="numeric" min="1" max="${cfg.mode === 'rounds' ? 200 : 600}" value="${cfg.mode === 'rounds' ? cfg.roundLimit : cfg.timeLimitMin}"></div>
           <div class="rules">${cfg.mode === 'rounds' ? 'Una ronda = todos los jugadores juegan su turno y sale la carta de fin de ronda.' : 'Al acabarse el tiempo se termina la ronda en curso y acaba la partida.'}</div>
         </div>
         <div class="panel">
@@ -193,6 +195,9 @@
           <div class="rules">★ recomendado. «Lo que baje»: si está en 100 y baja 1.000, se pagan 1.000 por acción. Si no hay dinero, se venden primero esas acciones a 100 y después las demás.</div>
           <div class="field"><label>Carta de mercado al final de cada ronda</label></div>
           ${seg('roundCards', [[1, 'Sí'], [0, 'No']], cfg.roundCards ? 1 : 0)}
+          <div class="field"><label>¿Se puede quedar alguien en bancarrota?</label></div>
+          ${seg('bankruptcy', [[0, 'No ★'], [1, 'Sí']], cfg.bankruptcy ? 1 : 0)}
+          <div class="rules">${cfg.bankruptcy ? 'Si alguien lo pierde todo, sigue jugando sin dinero ni acciones.' : 'Nadie se arruina: si la fortuna de un jugador baja de 1.000 €, el banco le da lo que le falte para seguir jugando.'}</div>
           <div class="field"><label>Dinero inicial</label></div>
           ${seg('startCash', [[3000, '3.000'], [5000, '5.000'], [10000, '10.000']], cfg.startCash)}
         </div>
@@ -220,9 +225,17 @@
     app.querySelectorAll('[data-seg]').forEach((segEl) => segEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const key = segEl.dataset.seg;
       const v = b.dataset.v;
-      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
+      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
       storeCfg(); applyTheme(); renderSetup();
     })));
+    const mi = document.getElementById('manualIn');
+    mi.addEventListener('change', () => {
+      const max = cfg.mode === 'rounds' ? 200 : 600;
+      const v = Math.max(1, Math.min(max, Math.round(+mi.value) || 0));
+      if (!v) return;
+      if (cfg.mode === 'rounds') cfg.roundLimit = v; else cfg.timeLimitMin = v;
+      storeCfg(); renderSetup();
+    });
     document.getElementById('start').onclick = startGame;
     document.getElementById('howto').onclick = showHowTo;
     document.getElementById('stats').onclick = showStats;
@@ -267,6 +280,7 @@
     G = E.createGame({
       mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
       floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
+      bankruptcy: !!cfg.bankruptcy, rescueCash: 1000,
     }, players);
     lastHuman = null;
     save();
@@ -728,6 +742,7 @@
       else if (ev.type === 'penalty') { key = 'c' + ev.ci; amt = -ev.amount; }
       else if (ev.type === 'tax' && ev.amount > 0) { key = 'tax'; amt = -ev.amount; }
       else if (ev.type === 'bonus') { key = 'bonus'; amt = ev.amount; }
+      else if (ev.type === 'rescue') { key = 'rescue'; amt = ev.amount; }
       if (!key || !amt) continue;
       colOf(key);
       const r = rows.get(ev.pid) || { pid: ev.pid, cells: {}, total: 0, notes: [] };
@@ -744,7 +759,7 @@
   function moneyBox(events, title) {
     const { cols, rows } = moneyRows(events);
     if (!rows.length) return '';
-    const head = (k) => k === 'tax' ? '🏛' : k === 'bonus' ? '🎁' : chipSmall(+k.slice(1));
+    const head = (k) => k === 'tax' ? '🏛' : k === 'bonus' ? '🎁' : k === 'rescue' ? '🛟 Rescate' : chipSmall(+k.slice(1));
     const anyNeg = rows.some((r) => r.total < 0), anyPos = rows.some((r) => r.total > 0);
     return `<div class="cashbox">
       <div class="cashbox-t">${title || (anyPos && !anyNeg ? '💰 Cobran' : anyNeg && !anyPos ? '💸 Pagan' : '💰 Cobros y pagos')}${!title && cols.length === 1 ? ' ' + head(cols[0]) : ''}</div>
@@ -1032,7 +1047,7 @@
 
   function settingsSummary() {
     const dur = cfg.mode === 'rounds' ? `${cfg.roundLimit} rondas` : `${cfg.timeLimitMin} min`;
-    return `${cfg.numCompanies} empresas · ${dur} · suelo ${cfg.floorPay === 'drop' ? 'lo que baje' : fmt(cfg.floorPay)} · ${fmt(cfg.startCash)} € iniciales`;
+    return `${cfg.numCompanies} empresas · ${dur} · suelo ${cfg.floorPay === 'drop' ? 'lo que baje' : fmt(cfg.floorPay)} · ${fmt(cfg.startCash)} € iniciales · ${cfg.bankruptcy ? 'con' : 'sin'} bancarrota`;
   }
 
   function startOnlineGame() {
@@ -1048,6 +1063,7 @@
     G = E.createGame({
       mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
       floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
+      bankruptcy: !!cfg.bankruptcy, rescueCash: 1000,
     }, players);
     G.online = ON.code;
     ON.inGame = true;

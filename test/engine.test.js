@@ -267,3 +267,18 @@ test('información privilegiada enseña las 5 próximas cartas tal y como saldr�
     }
   }
 });
+
+test('sin bancarrota nadie baja de 1.000 de fortuna', () => {
+  const s = E.createGame({ roundLimit: 20, bankruptcy: false, floorPay: 1000 }, [{ name: 'A' }, { name: 'B' }, { name: 'C' }], 5, 0);
+  for (let k = 0; k < 60 && s.phase !== 'ended'; k++) {
+    const p = s.players[s.current];
+    // compra todo lo posible de la más barata para forzar ruinas
+    const ci = s.companies.reduce((b, c, i) => (c.price < s.companies[b].price ? i : b), 0);
+    const q = E.maxBuy(s, p.id, ci); if (q) E.buy(s, p.id, ci, q);
+    E.startTurn(s);
+    const card = E.currentCard(s);
+    E.playCard(s, card.choices ? Bots.choosePicks(s, s.current) : null);
+    E.endTurn(s, 0);
+    for (const pl of s.players) assert.ok(E.wealth(s, pl) >= 1000, `${pl.name} ${E.wealth(s, pl)}`);
+  }
+});

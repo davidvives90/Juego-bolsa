@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.10.0
+
+- Nuevo logo (saco de dinero con la flecha verde): icono del móvil, pantalla de carga e inicio del juego.
+- Nueva opción «¿Se puede quedar alguien en bancarrota?». Por defecto **No**: si la fortuna de un jugador baja de 1.000 €, el banco le da lo que le falte para seguir jugando (sale como «🛟 Rescate» en el cuadro de cobros). Con «Sí» se juega como antes.
+- Duración a mano: además de los botones, se puede escribir el número de rondas (hasta 200) o los minutos (hasta 600).
+
 ## 0.9.1
 
 - Cobros y pagos agrupados en un cuadro, como el de las acciones: una fila por jugador, una columna por acción y el total. Se acabaron las listas largas de líneas verdes.
