@@ -374,3 +374,16 @@ test('partidas con todas las opciones y bots difíciles terminan bien', () => {
     for (const p of s.players) { assert.ok(p.cash >= 0); assert.ok(p.cash % 100 === 0, p.cash); assert.ok(p.shares.every((q) => q >= 0)); }
   }
 });
+
+test('suelo: el jugador elige qué acciones vende para pagar', () => {
+  const s = mk();
+  s.companies[0].price = 100; s.companies[1].price = 1000; s.companies[2].price = 500;
+  s.players[0].shares[0] = 10; s.players[0].shares[1] = 3; s.players[0].shares[2] = 4;
+  s.players[0].cash = 0;
+  E.applyEffects(s, { effects: [{ target: 0, op: 'add', value: -300 }] }); // debe 2000
+  E.resolveFloor(s, 0, 'pay', { 2: 4 }); // vende 4 de la empresa 2 (2000)
+  assert.equal(s.players[0].shares[0], 10);
+  assert.equal(s.players[0].shares[1], 3);
+  assert.equal(s.players[0].shares[2], 0);
+  assert.equal(s.players[0].cash, 0);
+});

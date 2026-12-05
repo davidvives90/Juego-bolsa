@@ -446,3 +446,12 @@ button.quick { margin: 0 0 14px; }
 .floorask .opt small { display: block; font-weight: 400; font-size: 13px; opacity: .8; margin-top: 2px; }
 .cashbox td.tot, .cashbox thead th:last-child { position: sticky; right: 0; background: var(--card, #fff); z-index: 1; box-shadow: -6px 0 6px -6px rgba(0,0,0,.25); }
 .cashbox thead th:first-child { position: sticky; left: 0; background: var(--card, #fff); z-index: 1; }
+.sellplan { margin: 4px 0 6px; }
+.sprow { display: grid; grid-template-columns: auto 1fr 40px 32px 40px auto; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.sprow .spn small { display: block; font-size: 11px; color: var(--muted); }
+.sprow .spq { text-align: center; font-size: 17px; }
+.sprow button.sellb, .sprow button.buyb { height: 36px; padding: 0; }
+.sprow .spall { padding: 6px 8px; font-size: 12px; }
+.floorask { max-height: 88vh; overflow-y: auto; }
+.sheet .card.noanim { animation: none; }
+.floorask .fsticky { position: sticky; bottom: -18px; background: var(--paper, #fdf8ec); padding: 6px 0 4px; margin: 0 -2px; box-shadow: 0 -8px 12px -8px rgba(0,0,0,.2); }

@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.13.1
+
+- Suelo: al pagar, cada jugador **elige qué acciones vende** (con − / + / Todas por empresa). La ventana dice cuánto saca con lo que vende y cuánto le falta o le sobra, y no deja pagar hasta cubrir la deuda. También funciona online.
+- Comprar y vender ya no hace saltar la lista arriba: se queda donde estabas para seguir comprando.
+
 ## 0.13.0
 
 - **Suelo sin doble castigo.** Cuando una acción cae por debajo de 100, cada dueño elige:

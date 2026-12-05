@@ -316,7 +316,8 @@
     const p = state.players[item.pid];
     return p.cash >= item.debt && item.debt <= item.q * 300 ? 'pay' : 'surrender';
   }
-  function resolveFloor(state, k, choice) {
+  // plan (opcional): {ci: cantidad} acciones que el jugador elige vender para pagar. Sin plan, las más baratas primero.
+  function resolveFloor(state, k, choice, plan) {
     const item = state.floorPending && state.floorPending[k];
     if (!item) return [];
     const events = [];
@@ -326,6 +327,19 @@
     if (choice === 'pay' && canPayFloor(state, item)) {
       let debt = item.debt;
       const sold = [];
+      if (plan && typeof plan === 'object') {
+        // Primero vende lo que ha elegido el jugador (al precio del tablero); lo que sobre queda en efectivo
+        for (const [key, n0] of Object.entries(plan)) {
+          const oi = +key;
+          if (oi === item.ci || !(oi >= 0 && oi < state.companies.length)) continue;
+          const n = Math.max(0, Math.min(Math.floor(n0) || 0, p.shares[oi]));
+          if (!n) continue;
+          p.shares[oi] -= n;
+          p.cash += n * state.companies[oi].price;
+          if (p.track) p.track.sold += n;
+          sold.push({ ci: oi, qty: n, price: state.companies[oi].price });
+        }
+      }
       const fromCash = Math.min(p.cash, debt);
       p.cash -= fromCash; debt -= fromCash;
       if (debt > 0) {

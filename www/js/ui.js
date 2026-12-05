@@ -535,29 +535,56 @@
       const p = G.players[item.pid];
       G.floorAsk = { pid: p.id, key: `${G.cardsDrawn}-${G.round}-${p.id}-${item.ci}` };
       save();
-      let choice;
-      if (p.isBot) choice = E.autoFloorChoice(G, item);
-      else if (!isMine(p)) choice = (await remoteWait(p, 'floor')) || E.autoFloorChoice(G, G.floorPending[0]);
-      else choice = await askFloor(p, item);
-      events.push(...E.resolveFloor(G, 0, choice));
+      let ans;
+      if (p.isBot) ans = { choice: E.autoFloorChoice(G, item) };
+      else if (!isMine(p)) ans = (await remoteWait(p, 'floor')) || { choice: E.autoFloorChoice(G, G.floorPending[0]) };
+      else ans = await askFloor(p, item);
+      if (typeof ans === 'string') ans = { choice: ans };
+      events.push(...E.resolveFloor(G, 0, ans.choice, ans.plan));
       G.floorAsk = null;
       save();
     }
   }
+  // Devuelve {choice: 'pay'|'surrender', plan: {ci: cantidad a vender}}.
   function askFloor(p, item) {
     const c = G.companies[item.ci];
     const canPay = E.canPayFloor(G, item);
-    const short = Math.max(0, item.debt - p.cash);
+    const plan = {};
+    const others = G.companies.map((co, ci) => ci).filter((ci) => ci !== item.ci && p.shares[ci] > 0);
+    const raised = () => others.reduce((sum, ci) => sum + (plan[ci] || 0) * G.companies[ci].price, 0);
     return new Promise((resolve) => {
-      openSheet(`<div class="card floorask"><div class="kind">📉 ${c.short} toca suelo</div><h3>${esc(p.name)}, ¿qué haces con ${item.q === 1 ? 'tu acción' : `tus ${item.q} acciones`} de ${c.short}?</h3>
-        <p class="hint">${esc(c.name)} ha caído por debajo de 100. Hay que pagar ${fmt(item.perShare)} € por acción o entregarlas. Tu dinero: <b>${fmt(p.cash)} €</b>.</p>
-        <button class="primary opt" id="fpay" ${canPay ? '' : 'disabled'}>💸 Pagar ${fmt(item.debt)} € y quedármelas
-          <small>${!canPay ? 'No te llega ni vendiendo tus otras acciones.' : short ? `Te faltan ${fmt(short)} €: se venden otras acciones tuyas, las más baratas primero.` : `Te las quedas (ahora a 100) por si rebotan.`}</small></button>
-        <button class="secondary opt" id="fgive">🏳️ Entregar ${item.q === 1 ? 'mi acción' : `mis ${item.q} acciones`} y no pagar nada
-          <small>Pierdes esas acciones (ahora valen ${fmt(item.q * c.price)} €), pero no pagas.</small></button>
-      </div>`, { center: true });
-      document.getElementById('fpay').onclick = () => { closeSheet(); resolve('pay'); };
-      document.getElementById('fgive').onclick = () => { closeSheet(); resolve('surrender'); };
+      let redraw = false;
+      const draw = () => {
+        const got = raised();
+        const have = p.cash + got;
+        const ok = canPay && have >= item.debt;
+        const miss = Math.max(0, item.debt - have);
+        openSheet(`<div class="card floorask ${redraw ? 'noanim' : ''}"><div class="kind">📉 ${c.short} toca suelo</div><h3>${esc(p.name)}, ¿qué haces con ${item.q === 1 ? 'tu acción' : `tus ${item.q} acciones`} de ${c.short}?</h3>
+          <p class="hint">${esc(c.name)} ha caído por debajo de 100. Hay que pagar <b>${fmt(item.perShare)} € por acción (${fmt(item.debt)} €)</b> o entregarlas. Tu dinero: <b>${fmt(p.cash)} €</b>.</p>
+          ${canPay && others.length ? `<h4>${p.cash >= item.debt ? 'Si quieres, vende acciones para pagar' : 'Elige qué acciones vendes para pagar'}</h4>
+          <div class="sellplan">${others.map((ci) => { const co = G.companies[ci]; const n = plan[ci] || 0; return `<div class="sprow">
+            <span class="tk" style="background:${co.color};color:${co.text}">${co.short}</span>
+            <span class="spn">${fmt(co.price)} €<small>tienes ${p.shares[ci]}</small></span>
+            <button class="sellb" data-sp="${ci}" data-d="-1" ${n ? '' : 'disabled'}>−</button><b class="spq">${n}</b>
+            <button class="buyb" data-sp="${ci}" data-d="1" ${n < p.shares[ci] ? '' : 'disabled'}>+</button>
+            <button class="ghost spall" data-sp="${ci}" data-d="all">Todas</button></div>`; }).join('')}</div>
+          <div class="fsticky"><p class="hint">${got ? `Con lo que vendes: <b>${fmt(got)} €</b> · ` : ''}${miss ? `<span class="neg">Te faltan ${fmt(miss)} €</span>` : `Después de pagar te quedan <b>${fmt(have - item.debt)} €</b>`}</p>` : '<div class="fsticky">'}
+          <button class="primary opt" id="fpay" ${ok ? '' : 'disabled'}>💸 Pagar ${fmt(item.debt)} € y quedármelas
+            <small>${!canPay ? 'No te llega ni vendiendo todas tus otras acciones.' : ok ? 'Te las quedas (ahora a 100) por si rebotan.' : 'Elige arriba qué acciones vender hasta cubrir lo que falta.'}</small></button>
+          <button class="secondary opt" id="fgive">🏳️ Entregar ${item.q === 1 ? 'mi acción' : `mis ${item.q} acciones`} y no pagar nada
+            <small>Pierdes esas acciones (ahora valen ${fmt(item.q * c.price)} €), pero no pagas.</small></button>
+        </div></div>`, { center: true });
+        sheet.querySelectorAll('[data-sp]').forEach((b) => (b.onclick = () => {
+          const ci = +b.dataset.sp;
+          plan[ci] = b.dataset.d === 'all' ? p.shares[ci] : Math.max(0, Math.min(p.shares[ci], (plan[ci] || 0) + +b.dataset.d));
+          const card = sheet.querySelector('.card'); const st = card ? card.scrollTop : 0;
+          redraw = true; draw();
+          const card2 = sheet.querySelector('.card'); if (card2) card2.scrollTop = st;
+        }));
+        document.getElementById('fpay').onclick = () => { closeSheet(); resolve({ choice: 'pay', plan: { ...plan } }); };
+        document.getElementById('fgive').onclick = () => { closeSheet(); resolve({ choice: 'surrender' }); };
+      };
+      draw();
     });
   }
 
@@ -641,6 +668,12 @@
       : `Ronda ${Math.min(G.round, G.settings.roundLimit)}/${G.settings.roundLimit}`;
     const axis = [2500, 2000, 1500, 1000, 500, 100].map((v) => `<span style="bottom:${((v / 100 - 1) / 25) * 100 + 2}%">${v >= 1000 ? v / 1000 + 'k' : v}</span>`).join('');
     const trackH = Math.max(180, Math.min(300, Math.round(window.innerHeight * 0.24)));
+    // Mantener la posición de la lista al volver a pintar el mismo momento del turno (comprar varias veces seguidas)
+    const viewKey = `${G.current}-${G.phase}-${G.cardsDrawn}-${G.round}`;
+    const oldPA = app.querySelector('.panel-area');
+    const keepScroll = oldPA && renderGame.lastKey === viewKey ? oldPA.scrollTop : 0;
+    const keepWin = renderGame.lastKey === viewKey ? window.scrollY : 0;
+    renderGame.lastKey = viewKey;
     app.innerHTML = `
       <div class="game" style="--track-h:${trackH}px;--n:${n}">
         <div class="topbar">
@@ -664,6 +697,8 @@
     if (pk) pk.onclick = showPeek;
     app.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => showPortfolio(G.players[+b.dataset.pl])));
     if (panel) panel.bind();
+    if (keepScroll) { const pa = app.querySelector('.panel-area'); if (pa) pa.scrollTop = keepScroll; }
+    if (keepWin) window.scrollTo(0, keepWin);
   }
 
   // Información privilegiada: cartas que se enseñaron y aún no han salido.
@@ -1259,7 +1294,7 @@
     }
     if (pa.kind === 'next' && a.t === 'next') finishPending();
     if (pa.kind === 'bid' && a.t === 'bid') finishPending(Math.max(0, +a.amount || 0));
-    if (pa.kind === 'floor' && a.t === 'floor' && (a.choice === 'pay' || a.choice === 'surrender')) finishPending(a.choice);
+    if (pa.kind === 'floor' && a.t === 'floor' && (a.choice === 'pay' || a.choice === 'surrender')) finishPending({ choice: a.choice, plan: a.plan && typeof a.plan === 'object' ? a.plan : null });
   }
   function finishPending(v) {
     const pa = ON && ON.pendingAct;
@@ -1305,7 +1340,7 @@
         finishPending();
       } else if (pa.kind === 'picks') finishPending(Bots.choosePicks(G, G.current));
       else if (pa.kind === 'bid') finishPending(0);
-      else if (pa.kind === 'floor') finishPending(E.autoFloorChoice(G, G.floorPending[0]));
+      else if (pa.kind === 'floor') finishPending({ choice: E.autoFloorChoice(G, G.floorPending[0]) });
       else if (gone) finishPending();
     }, 1000);
   }
@@ -1455,7 +1490,7 @@
       const fp = G.players[G.floorAsk.pid];
       if (isMine(fp) && ON.floorSent !== G.floorAsk.key) {
         ON.floorSent = G.floorAsk.key;
-        askFloor(fp, G.floorPending[0]).then((choice) => netSend({ t: 'act', device: myDevice, a: { t: 'floor', choice } }));
+        askFloor(fp, G.floorPending[0]).then((ans) => netSend({ t: 'act', device: myDevice, a: { t: 'floor', choice: ans.choice, plan: ans.plan || null } }));
       }
       setPanel(() => waitingPanel(fp));
       return;
@@ -1532,5 +1567,6 @@
   function closeSheet() { sheet.classList.add('hidden'); sheet.innerHTML = ''; }
 
   window.addEventListener('resize', () => { if (G && G.phase !== 'ended' && app.querySelector('.game')) renderGame(); });
+  if (/[?&]debug/.test(location.search)) window.__bolsa = { get G() { return G; }, renderGame };
   renderSetup();
 })();
