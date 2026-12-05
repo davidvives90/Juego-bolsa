@@ -1,0 +1,30 @@
+name: Prueba online (Supabase real)
+on:
+  push:
+    paths: ['www/**', 'test/online.e2e.js', '.github/workflows/online-test.yml']
+  workflow_dispatch:
+jobs:
+  online:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar Playwright
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i playwright@1 >/dev/null
+          npx playwright install --with-deps chromium
+      - name: Partida online con 2 móviles + bot (Supabase)
+        run: |
+          (cd www && python3 -m http.server 8765 &) ; sleep 2
+          mkdir -p /tmp/on
+          PW_PATH=/tmp/pw/node_modules/playwright node test/online.e2e.js /tmp/on "http://127.0.0.1:8765/index.html?x=1" | tee /tmp/on/result.txt
+          grep -q "same true" /tmp/on/result.txt
+          grep -q "errors \[\]" /tmp/on/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-online
+          path: /tmp/on

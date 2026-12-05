@@ -107,6 +107,7 @@
         name: p.name,
         isBot: !!p.isBot,
         level: p.level || 'normal',
+        device: p.device || null,
         cash: s.startCash,
         shares: Cards.COMPANIES.slice(0, nCompanies(s)).map(() => 0),
       })),

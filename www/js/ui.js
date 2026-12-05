@@ -2,7 +2,13 @@
 (function () {
   const E = window.BolsaEngine;
   const Bots = window.BolsaBots;
-  const SAVE_KEY = 'bolsa.partida.v4';
+  const DEV_PARAM = (location.search.match(/[?&]dev=(\w+)/) || [])[1] || '';
+  const SAVE_KEY = 'bolsa.partida.v4' + (DEV_PARAM ? '.' + DEV_PARAM : '');
+  const myDevice = DEV_PARAM || localStorage.getItem('bolsa.device') || (() => {
+    const d = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    localStorage.setItem('bolsa.device', d);
+    return d;
+  })();
   const CFG_KEY = 'bolsa.config.v1';
   const app = document.getElementById('app');
   const sheet = document.getElementById('sheet');
@@ -17,7 +23,13 @@
   const fmt = E.fmt;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) { /* sin espacio */ } };
+  const save = () => {
+    if (ON && !ON.host) return;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) { /* sin espacio */ }
+    pushState();
+  };
+  // Jugador que se maneja desde este móvil (en local, todos los humanos).
+  const isMine = (p) => !p.isBot && (!G || !G.online || p.device === myDevice);
 
   function toast(text, ms = 1600) {
     toastEl.textContent = text;
@@ -39,7 +51,7 @@
     const date = new Date().toISOString();
     rk.forEach((r, pos) => {
       const pl = G.players[r.id];
-      if (pl.isBot) return;
+      if (!isMine(pl)) return;
       const ps = st.players[pl.name] || (st.players[pl.name] = { played: 0, won: 0, best: 0, sum: 0, podiums: 0 });
       ps.played += 1;
       if (pos === 0) ps.won += 1;
@@ -137,13 +149,16 @@
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { saved = null; }
     const canResume = saved && saved.phase !== 'ended' && saved.version === 4;
+    let lastRoom = null;
+    try { lastRoom = JSON.parse(localStorage.getItem(ROOM_KEY)); } catch (e) { lastRoom = null; }
     const seg = (name, opts, val) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     app.innerHTML = `
       <div class="setup">
         <h1 class="brand"><img src="img/logo.png" alt="La Bolsa"></h1>
         <p class="tagline">Compra, vende y aguanta el lunes negro.</p>
         ${greeting()}
-        ${canResume ? `<button class="primary" id="resume">Continuar partida (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
+        ${canResume ? `<button class="primary" id="resume">Continuar partida${saved.online ? ' online' : ''} (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
+        ${!canResume && lastRoom && !lastRoom.host ? `<button class="primary" id="rejoin">Volver a la sala ${esc(lastRoom.code)}</button><div style="height:14px"></div>` : ''}
         <div class="panel">
           <h2>Jugadores</h2>
           <div id="plist">${cfg.players.map((p, i) => `
@@ -187,7 +202,8 @@
           <div class="field"><label>Cartas de los bots</label></div>
           ${seg('pace', [['fast', 'Rápido'], ['normal', 'Normal'], ['tap', 'Tocar para seguir']], cfg.pace)}
         </div>
-        <button class="primary" id="start">Empezar partida</button>
+        <button class="primary" id="start">Empezar partida en este móvil</button>
+        <button class="primary online" id="online">🌐 Jugar online (cada uno en su móvil)</button>
         <button class="secondary" id="howto">Cómo se juega</button>
         <button class="secondary" id="stats">🏆 Récords y estadísticas</button>
       </div>`;
@@ -211,7 +227,14 @@
     document.getElementById('howto').onclick = showHowTo;
     document.getElementById('stats').onclick = showStats;
     const resume = document.getElementById('resume');
-    if (resume) resume.onclick = () => { G = saved; runGame(); };
+    if (resume) resume.onclick = () => {
+      G = saved;
+      if (G.online) { const me = G.players.find((x) => x.device === myDevice); openRoom(G.online, true, me ? me.name : 'Anfitrión'); ON.inGame = true; }
+      runGame();
+    };
+    document.getElementById('online').onclick = showOnline;
+    const rejoin = document.getElementById('rejoin');
+    if (rejoin) rejoin.onclick = () => { openRoom(lastRoom.code, false, lastRoom.name); renderLobby(); };
   }
   function storeCfg() { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
 
@@ -232,6 +255,10 @@
   }
 
   function startGame() {
+    if (ON) {
+      if (ON.host) { leaveRoom(); }
+      else { leaveRoom(); renderSetup(); return; }
+    }
     const players = cfg.players.map((p, i) => ({
       name: (p.name || '').trim() || `Jugador ${i + 1}`,
       isBot: p.type !== 'human',
@@ -277,7 +304,7 @@
   }
 
   // ======================= PARTIDA =======================
-  function humansCount() { return G.players.filter((p) => !p.isBot).length; }
+  function humansCount() { return G.players.filter(isMine).length; }
 
   // ======================= BUCLE DE LA PARTIDA =======================
   // Orden de cada turno: 1) girar carta  2) elegir (si la carta lo pide) y aplicarla  3) comprar/vender  4) terminar.
@@ -305,6 +332,9 @@
           setPanel(() => `<div class="turnbox">${steps(2)}<div class="bigturn">🤖 ${esc(p.name)}</div>
             <div class="ops">${esc(opsText(G.turnOps))}</div><p class="hint">Girando carta…</p></div>`);
           await sleep(PACE_MS[cfg.pace] ? Math.min(1500, PACE_MS[cfg.pace] / 2) : 1200);
+        } else if (!isMine(p)) {
+          await remoteWait(p, 'trade');
+          display = G.companies.map((c) => c.price);
         } else {
           if (humansCount() > 1 && lastHumanTurn !== p.id) {
             setPanel(passPanel(p), () => { document.getElementById('go').onclick = () => release(); });
@@ -323,6 +353,7 @@
         let picks = null;
         if (desc.choices) {
           if (p.isBot) picks = Bots.choosePicks(G, G.current);
+          else if (!isMine(p)) picks = await remoteWait(p, 'picks');
           else picks = await askPicks(p, desc);
         }
         E.playCard(G, picks);
@@ -330,20 +361,28 @@
       }
       // 3) Resultado de la carta y paso al siguiente jugador
       if (G.phase === 'played') {
-        const pace = p.isBot ? (PACE_MS[cfg.pace] ?? 5000) : 0;
+        const remote = !p.isBot && !isMine(p);
+        const pace = p.isBot ? (PACE_MS[cfg.pace] || (G.online ? 5000 : 0)) : remote ? 8000 : 0;
         setPanel(resultPanel(p, pace), () => { document.getElementById('next').onclick = () => release(); });
         setTimeout(() => animateTo(G.companies.map((c) => c.price)), 200);
         const w = waitFor();
         if (pace) autoRelease(pace);
+        if (remote) ON.pendingAct = { pid: p.id, kind: 'next', res: () => release(), since: Date.now() };
         await w;
+        if (ON) ON.pendingAct = null;
         display = G.companies.map((c) => c.price);
         const r = E.endTurn(G);
         save();
-        if (r.roundEnd) { setPanel(() => ''); await showRoundEnd(r); }
+        if (r.roundEnd) {
+          setPanel(() => '');
+          if (ON && ON.host) { ON.ui = { roundEnd: { seq: G.round, r } }; pushState(); }
+          await showRoundEnd(r);
+        }
         display = G.companies.map((c) => c.price);
       }
     }
     save();
+    if (ON && ON.host) pushState();
     renderFinal();
   }
 
@@ -431,7 +470,7 @@
   }
 
   // Resultado de la carta del turno: la carta grande con lo que ha cambiado.
-  function resultPanel(p, pace) {
+  function resultPanel(p, pace, canNext = true) {
     return () => {
       const lp = G.lastPlay;
       const picks = Object.fromEntries((lp.card.items || []).filter((i) => i.choose).map((i) => [i.choose, i.ci]));
@@ -440,7 +479,8 @@
         ${G.turnOps && G.turnOps.length ? `<div class="ops"><b>${esc(p.name)}</b> · ${esc(opsText(G.turnOps))}</div>` : ''}
         ${cardBox(lp.card, { owner: p.name, picks, moves: lp.moves })}
         ${listOf(eventLines(lp.events || []))}
-        <button class="primary" id="next">${G.current === G.players.length - 1 ? 'Fin de la ronda' : `Turno de ${esc(next.name)}`} ➜</button>
+        ${canNext ? `<button class="primary" id="next">${G.current === G.players.length - 1 ? 'Fin de la ronda' : `Turno de ${esc(next.name)}`} ➜</button>`
+          : `<p class="hint">Sigue en unos segundos…</p>`}
         ${pace ? `<div class="auto">Sigue solo en ${Math.round(pace / 1000)} s</div>` : ''}
       </div>`;
     };
@@ -611,15 +651,21 @@
           </div>
         </div>`;
       }).join('') +
-      `<button class="primary endturn" id="endturn">🂠 Girar carta</button></div>`;
+      `${G.online && ON && !ON.host ? '<p class="hint">Tiempo para tu turno: <b id="cd"></b></p>' : ''}<button class="primary endturn" id="endturn">🂠 Girar carta</button></div>`;
   }
 
   function bindTrade(p) {
-    const act = (fn) => { try { fn(); save(); renderGame(); } catch (e) { toast(e.message); } };
-    app.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.b, +b.dataset.q))));
-    app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => act(() => E.sell(G, p.id, +b.dataset.s, +b.dataset.q))));
+    const guest = ON && !ON.host;
+    const act = (fn, a) => {
+      try { fn(); if (guest) netSend({ t: 'act', device: myDevice, a }); save(); renderGame(); } catch (e) { toast(e.message); }
+    };
+    app.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.b, +b.dataset.q), { t: 'buy', ci: +b.dataset.b, q: +b.dataset.q })));
+    app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => act(() => E.sell(G, p.id, +b.dataset.s, +b.dataset.q), { t: 'sell', ci: +b.dataset.s, q: +b.dataset.q })));
     app.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => { step = b.dataset.step === 'all' ? 'all' : +b.dataset.step; renderGame(); }));
-    document.getElementById('endturn').onclick = () => release();
+    document.getElementById('endturn').onclick = () => {
+      if (guest) { netSend({ t: 'act', device: myDevice, a: { t: 'flip' } }); const b = document.getElementById('endturn'); b.disabled = true; b.textContent = 'Girando…'; }
+      else release();
+    };
   }
 
   // Anima el tablero hacia los precios indicados.
@@ -711,7 +757,11 @@
         <button class="primary" id="ok">Cerrar</button></div>`);
       document.getElementById('ok').onclick = closeSheet;
     };
-    document.getElementById('m-exit').onclick = () => { closeSheet(); save(); location.reload(); };
+    document.getElementById('m-exit').onclick = () => {
+      closeSheet(); save();
+      if (ON && !ON.host) { ON.room.leave(); ON = null; renderSetup(); return; }
+      location.reload();
+    };
   }
 
   // ======================= RELOJ =======================
@@ -747,7 +797,7 @@
       <div class="legend">${G.companies.map((c) => `<span><i style="background:${c.color}"></i>${c.short} ${fmt(c.price)}</span>`).join('')}</div>
       <button class="primary whats" id="share">Compartir por WhatsApp</button>
       <button class="secondary" id="copy">Copiar resumen</button>
-      <button class="primary" id="again">Jugar otra vez</button>
+      <button class="primary" id="again" ${ON && !ON.host ? 'hidden' : ''}>${ON ? 'Revancha con la misma sala' : 'Jugar otra vez'}</button>
       <button class="secondary" id="stats2">🏆 Récords</button>
       <button class="secondary" id="home">Menú principal</button>
     </div>`;
@@ -755,8 +805,346 @@
     document.getElementById('share').onclick = shareWhatsApp;
     document.getElementById('copy').onclick = copyShare;
     document.getElementById('stats2').onclick = showStats;
-    document.getElementById('again').onclick = startGame;
-    document.getElementById('home').onclick = () => { localStorage.removeItem(SAVE_KEY); renderSetup(); };
+    document.getElementById('again').onclick = () => {
+      if (ON && ON.host) { localStorage.removeItem(SAVE_KEY); ON.inGame = false; G = null; ON.ui = {}; pushLobby(); renderLobby(); return; }
+      if (ON) { toast('El anfitrión decide la revancha'); return; }
+      startGame();
+    };
+    document.getElementById('home').onclick = () => {
+      localStorage.removeItem(SAVE_KEY);
+      if (ON) { if (ON.host) netSend({ t: 'closed' }); leaveRoom(); }
+      renderSetup();
+    };
+  }
+
+  // ======================= ONLINE (cada uno desde su móvil) =======================
+  // El móvil que crea la sala hace de «mesa»: tiene la partida, mueve a los bots y manda el estado a los demás.
+  // Los demás solo envían sus acciones (comprar, vender, girar, elegir) y pintan el estado que reciben.
+  const TURN_MS = 90000;        // tiempo máximo para el turno de un jugador online
+  const AWAY_MS = 6000;         // si un jugador lleva este tiempo desconectado en su turno, juega un bot por él
+  const ROOM_KEY = 'bolsa.sala.v1' + (DEV_PARAM ? '.' + DEV_PARAM : '');
+  const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  let ON = null; // { code, host, name, room, peers, status, bots, lobby, seq, ui, deadline, pendingAct, inGame, roundSeen, picks }
+
+  const peerOnline = (device) => !!ON && (device === myDevice || ON.peers.some((m) => m.device === device));
+  const hostPeer = () => ON && ON.peers.find((m) => m.host);
+
+  function openRoom(code, host, name) {
+    if (ON && ON.room) ON.room.leave();
+    ON = { code, host, name, peers: [], status: 'CONNECTING', bots: ON && ON.code === code ? ON.bots : [], lobby: null, seq: 0, ui: {}, deadline: null, pendingAct: null, inGame: false, roundSeen: null, picks: null, lastSeq: -1, joinedAt: Date.now() };
+    const meta = { device: myDevice, name, host, at: Date.now() };
+    ON.room = window.BolsaNet.join(code, meta, {
+      onMsg: onNetMsg,
+      onPresence: (list) => { ON.peers = list; onPeers(); },
+      onStatus: (s) => {
+        if (!ON) return;
+        ON.status = s;
+        if (s === 'SUBSCRIBED' && !host) netSend({ t: 'hello', device: myDevice });
+        if (s === 'SUBSCRIBED' && host) pushAll();
+        if (!ON.inGame) renderLobby();
+      },
+    });
+    localStorage.setItem(ROOM_KEY, JSON.stringify({ code, host, name }));
+    netTicker();
+  }
+  function leaveRoom() {
+    if (ON && ON.room) ON.room.leave();
+    ON = null;
+    localStorage.removeItem(ROOM_KEY);
+  }
+  const netSend = (payload) => { if (ON && ON.room) ON.room.send(payload); };
+
+  // --- Mesa (anfitrión) ---
+  function lobbyPlayers() {
+    const guests = ON.peers.filter((m) => !m.host && m.device !== myDevice).sort((a, b) => a.at - b.at);
+    return [{ name: ON.name, device: myDevice, host: true }, ...guests.map((m) => ({ name: m.name, device: m.device })), ...ON.bots.map((b) => ({ name: b.name, bot: b.level }))].slice(0, 6);
+  }
+  function pushLobby() { if (ON && ON.host && !ON.inGame) netSend({ t: 'lobby', players: lobbyPlayers(), summary: settingsSummary() }); }
+  let pushTimer = null;
+  function pushState() {
+    if (!ON || !ON.host || !ON.inGame || !G) return;
+    if (pushTimer) return;
+    pushTimer = setTimeout(() => {
+      pushTimer = null;
+      ON.seq++;
+      netSend({ t: 'state', seq: ON.seq, G, ui: ON.ui, left: ON.deadline ? Math.max(0, ON.deadline - Date.now()) : null });
+    }, 40);
+  }
+  const pushAll = () => (ON.inGame ? pushState() : pushLobby());
+
+  function onPeers() {
+    if (!ON) return;
+    if (ON.host) { if (!ON.inGame) { pushLobby(); renderLobby(); } else if (G && G.phase !== 'ended' && display && app.querySelector('.game')) renderGame(); return; }
+    if (!ON.inGame) renderLobby(); else guestView();
+  }
+
+  function onNetMsg(m) {
+    if (!ON || !m) return;
+    if (ON.host) {
+      if (m.t === 'hello') pushAll();
+      if (m.t === 'act') hostAct(m.device, m.a || {});
+      return;
+    }
+    if (m.t === 'lobby') { ON.lobby = m; if (ON.inGame && (!G || G.phase === 'ended')) { ON.inGame = false; G = null; } if (!ON.inGame) renderLobby(); }
+    if (m.t === 'closed') { leaveRoom(); renderSetup(); toast('El anfitrión ha cerrado la sala', 2500); }
+    if (m.t === 'state') {
+      if (m.seq <= ON.lastSeq && m.seq > 3) return;
+      ON.lastSeq = m.seq;
+      const first = !ON.inGame;
+      const prev = display;
+      G = m.G;
+      ON.ui = m.ui || {};
+      ON.deadline = m.left !== null && m.left !== undefined ? Date.now() + m.left : null;
+      ON.inGame = true;
+      if (first || !prev || prev.length !== G.companies.length) display = G.companies.map((c) => c.price);
+      if (first && G.cardsDrawn === 0 && G.round === 1) showDraw();
+      guestView();
+    }
+  }
+
+  // Acción que llega del móvil de otro jugador.
+  function hostAct(device, a) {
+    const pa = ON.pendingAct;
+    if (!pa || !G || G.players[pa.pid].device !== device) return;
+    if (pa.kind === 'trade') {
+      if (a.t === 'buy' || a.t === 'sell') {
+        try { (a.t === 'buy' ? E.buy : E.sell)(G, pa.pid, +a.ci, +a.q); } catch (e) { /* jugada no válida: se ignora */ }
+        save(); renderGame();
+      }
+      if (a.t === 'flip') finishPending();
+    }
+    if (pa.kind === 'picks' && a.t === 'picks') {
+      const desc = E.pendingCard(G);
+      const ok = desc && desc.choices.every((c) => a.picks && Number.isInteger(a.picks[c.key]) && a.picks[c.key] >= 0 && a.picks[c.key] < G.companies.length);
+      if (ok) finishPending(a.picks);
+    }
+    if (pa.kind === 'next' && a.t === 'next') finishPending();
+  }
+  function finishPending(v) {
+    const pa = ON && ON.pendingAct;
+    if (!pa) return;
+    ON.pendingAct = null;
+    ON.deadline = null;
+    pa.res(v);
+  }
+  // Espera la acción de un jugador que juega en otro móvil.
+  function remoteWait(p, kind) {
+    return new Promise((res) => {
+      ON.pendingAct = { pid: p.id, kind, res, since: Date.now(), awaySince: null };
+      ON.deadline = kind === 'next' ? null : Date.now() + TURN_MS;
+      if (kind !== 'next') setPanel(() => waitingPanel(p));
+      save();
+    });
+  }
+  // Cada segundo: cuenta atrás, y si el jugador se ha ido o se acaba el tiempo, juega el bot por él.
+  let netTick = null;
+  function netTicker() {
+    if (netTick) return;
+    netTick = setInterval(() => {
+      if (!ON) { clearInterval(netTick); netTick = null; return; }
+      const cd = document.getElementById('cd');
+      if (cd) cd.textContent = ON.deadline ? Math.max(0, Math.ceil((ON.deadline - Date.now()) / 1000)) + ' s' : '';
+      if (!ON.host) {
+        const hb = document.getElementById('hostaway');
+        if (hb) hb.classList.toggle('hidden', !!hostPeer() || !ON.inGame);
+        return;
+      }
+      const pa = ON.pendingAct;
+      if (!pa || !G) return;
+      const p = G.players[pa.pid];
+      const away = !peerOnline(p.device);
+      pa.awaySince = away ? pa.awaySince || Date.now() : null;
+      const gone = pa.awaySince && Date.now() - pa.awaySince > AWAY_MS;
+      const late = ON.deadline && Date.now() > ON.deadline;
+      if (!gone && !late) return;
+      if (pa.kind === 'trade') {
+        if (gone) { Bots.playTrades(G); toast(`${p.name} no está: juega un bot por él`); } else toast(`Se acabó el tiempo de ${p.name}`);
+        finishPending();
+      } else if (pa.kind === 'picks') finishPending(Bots.choosePicks(G, G.current));
+      else if (gone) finishPending();
+    }, 1000);
+  }
+
+  function settingsSummary() {
+    const dur = cfg.mode === 'rounds' ? `${cfg.roundLimit} rondas` : `${cfg.timeLimitMin} min`;
+    return `${cfg.numCompanies} empresas · ${dur} · suelo ${cfg.floorPay === 'drop' ? 'lo que baje' : fmt(cfg.floorPay)} · ${fmt(cfg.startCash)} € iniciales`;
+  }
+
+  function startOnlineGame() {
+    const list = lobbyPlayers();
+    const used = new Set();
+    const players = list.map((p) => {
+      let name = (p.name || 'Jugador').trim().slice(0, 14) || 'Jugador';
+      let k = 2; const base = name;
+      while (used.has(name)) name = `${base} ${k++}`;
+      used.add(name);
+      return { name, isBot: !!p.bot, level: p.bot || undefined, device: p.device || null };
+    });
+    G = E.createGame({
+      mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
+      floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
+    }, players);
+    G.online = ON.code;
+    ON.inGame = true;
+    ON.ui = {};
+    lastHuman = null;
+    save();
+    showDraw().then(runGame);
+  }
+
+  // --- Pantallas de sala ---
+  function showOnline() {
+    const me = cfg.players.find((p) => p.type === 'human');
+    openSheet(`<div class="card"><div class="kind">Cada uno desde su móvil</div><h3>Jugar online</h3>
+      <div class="field"><label>Tu nombre</label></div>
+      <input id="on-name" class="bigin" maxlength="14" value="${esc((me && me.name) || '')}" placeholder="Tu nombre">
+      <div class="stack" style="margin-top:12px">
+        <button class="primary" id="on-create">Crear sala</button>
+      </div>
+      <div class="field" style="margin-top:16px"><label>¿Te han pasado un código?</label></div>
+      <input id="on-code" class="bigin code" maxlength="5" placeholder="CÓDIGO" autocapitalize="characters" autocomplete="off">
+      <div class="stack" style="margin-top:10px">
+        <button class="secondary" id="on-join">Unirme a la sala</button>
+        <button class="secondary" id="on-close">Cancelar</button>
+      </div>
+      <p class="hint" style="margin-top:12px">Hace falta internet. La partida usa la configuración de la pantalla de inicio (empresas, duración, reglas…).</p>
+    </div>`, { center: true });
+    const nameOf = () => {
+      const n = document.getElementById('on-name').value.trim();
+      if (!n) { toast('Escribe tu nombre'); return null; }
+      if (me) { me.name = n; storeCfg(); }
+      return n;
+    };
+    document.getElementById('on-close').onclick = closeSheet;
+    document.getElementById('on-create').onclick = () => {
+      const n = nameOf(); if (!n) return;
+      const code = Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+      closeSheet(); openRoom(code, true, n); renderLobby();
+    };
+    const codeIn = document.getElementById('on-code');
+    codeIn.oninput = () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z]/g, ''); };
+    document.getElementById('on-join').onclick = () => {
+      const n = nameOf(); if (!n) return;
+      const code = codeIn.value.trim();
+      if (code.length !== 5) { toast('El código tiene 5 letras'); return; }
+      closeSheet(); openRoom(code, false, n); renderLobby();
+      setTimeout(() => { if (ON && ON.code === code && !ON.host && !ON.lobby && !ON.inGame) renderLobby(); }, 6000);
+    };
+  }
+
+  function renderLobby() {
+    if (!ON || ON.inGame) return;
+    stopTimer();
+    const invite = () => {
+      const t = `📈 ¡Juega a *La Bolsa* conmigo! Abre la app, toca «Jugar online» y entra con el código *${ON.code}*`;
+      window.location.href = 'https://wa.me/?text=' + encodeURIComponent(t);
+    };
+    const connecting = ON.status !== 'SUBSCRIBED';
+    const failed = ['CHANNEL_ERROR', 'TIMED_OUT', 'NO_LIB'].includes(ON.status);
+    let body;
+    if (ON.host) {
+      const list = lobbyPlayers();
+      body = `
+        <div class="roomcode"><span>Código de la sala</span><b>${ON.code}</b></div>
+        <button class="primary whats" id="lb-invite">Invitar por WhatsApp</button>
+        <div class="panel"><h2>Jugadores (${list.length}/6)</h2>
+          <div class="lobbylist">${list.map((p, i) => `<div><span>${p.bot ? '🤖' : '🙂'} ${esc(p.name)}${p.host ? ' <small>(tú, anfitrión)</small>' : ''}</span>
+            ${p.bot ? `<button class="icon-btn" data-delbot="${i - (list.length - ON.bots.length)}" aria-label="Quitar">✕</button>` : '<span class="ok">●</span>'}</div>`).join('')}</div>
+          ${list.length < 6 ? '<button class="ghost" id="lb-bot">+ Añadir bot</button>' : ''}
+          <p class="hint">Los que tengan el código aparecerán aquí al entrar.</p>
+        </div>
+        <p class="hint">${esc(settingsSummary())}</p>
+        <button class="primary" id="lb-start" ${list.length < 2 ? 'disabled' : ''}>${list.length < 2 ? 'Esperando jugadores…' : 'Empezar partida'}</button>
+        <button class="secondary danger" id="lb-leave">Cerrar la sala</button>`;
+    } else {
+      const lb = ON.lobby;
+      const notFound = !lb && Date.now() - ON.joinedAt > 5500 && !connecting;
+      body = `
+        <div class="roomcode"><span>Sala</span><b>${ON.code}</b></div>
+        ${lb ? `<div class="panel"><h2>Jugadores (${lb.players.length}/6)</h2>
+          <div class="lobbylist">${lb.players.map((p) => `<div><span>${p.bot ? '🤖' : '🙂'} ${esc(p.name)}${p.host ? ' <small>(anfitrión)</small>' : ''}${p.device === myDevice ? ' <small>(tú)</small>' : ''}</span></div>`).join('')}</div></div>
+          <p class="hint">${esc(lb.summary || '')}</p>
+          <p class="hint">Esperando a que el anfitrión empiece la partida…</p>`
+        : notFound ? `<p class="hint">No encuentro la sala ${ON.code}. Revisa el código o pide que la vuelvan a abrir.</p>`
+        : `<p class="hint">Entrando en la sala…</p>`}
+        <button class="secondary danger" id="lb-leave">Salir de la sala</button>`;
+    }
+    app.innerHTML = `<div class="setup lobby">
+      <h1 class="brand small"><img src="img/logo.png" alt="La Bolsa"></h1>
+      ${failed ? '<p class="hint neg">No hay conexión con el servidor. Revisa internet; se reintenta solo.</p>' : connecting ? '<p class="hint">Conectando…</p>' : ''}
+      ${body}</div>`;
+    const $ = (id) => document.getElementById(id);
+    if ($('lb-invite')) $('lb-invite').onclick = invite;
+    if ($('lb-bot')) $('lb-bot').onclick = () => {
+      const used = new Set(lobbyPlayers().map((p) => p.name));
+      ON.bots.push({ name: botNames.find((n) => !used.has(n)) || 'Bot', level: 'normal' });
+      pushLobby(); renderLobby();
+    };
+    app.querySelectorAll('[data-delbot]').forEach((b) => (b.onclick = () => { ON.bots.splice(+b.dataset.delbot, 1); pushLobby(); renderLobby(); }));
+    if ($('lb-start')) $('lb-start').onclick = () => { if (lobbyPlayers().length >= 2) startOnlineGame(); };
+    $('lb-leave').onclick = () => { if (ON.host) netSend({ t: 'closed' }); leaveRoom(); renderSetup(); };
+  }
+
+  // --- Vista de los invitados: pinta lo que manda la mesa y deja jugar cuando es tu turno ---
+  function guestView() {
+    if (!ON || ON.host || !G) return;
+    if (G.phase === 'ended') {
+      if (!app.querySelector('.final')) { closeSheet(); renderFinal(); }
+      return;
+    }
+    const rs = ON.ui && ON.ui.roundEnd;
+    if (rs && rs.seq !== ON.roundSeen) {
+      ON.roundSeen = rs.seq;
+      if (ON.roundSeen > 0) showRoundEnd(rs.r);
+    }
+    const p = G.players[G.current];
+    const mine = isMine(p);
+    if (mine && G.phase === 'trade') setPanel(() => tradePanel(p), () => bindTrade(p));
+    else if (mine && G.phase === 'card' && E.pendingCard(G).choices) guestPicks(p);
+    else if (G.phase === 'played') {
+      const k = 'played' + G.cardsDrawn;
+      setPanel(resultPanel(p, 0, mine), () => { const nx = document.getElementById('next'); if (nx) nx.onclick = () => { netSend({ t: 'act', device: myDevice, a: { t: 'next' } }); nx.disabled = true; }; });
+      if (ON.animated !== k) { ON.animated = k; setTimeout(() => animateTo(G.companies.map((c) => c.price)), 200); }
+      return;
+    } else setPanel(() => waitingPanel(p));
+    if (G.companies.some((c, i) => c.price !== display[i])) setTimeout(() => animateTo(G.companies.map((c) => c.price)), 150);
+  }
+  function guestPicks(p) {
+    const desc = E.pendingCard(G);
+    if (!ON.picks || ON.picks.card !== G.cardsDrawn) ON.picks = { card: G.cardsDrawn, v: {}, sent: false };
+    const picks = ON.picks.v;
+    const html = () => {
+      const complete = desc.choices.every((c) => picks[c.key] !== undefined);
+      return `<div class="turnbox">${steps(3)}
+        ${cardBox(desc, { owner: p.name, picks, pickable: !ON.picks.sent })}
+        <p class="hint">${desc.choices.map((c) => esc(c.label)).join(' · ')} · <span id="cd"></span></p>
+        <button class="primary" id="apply" ${complete && !ON.picks.sent ? '' : 'disabled'}>${ON.picks.sent ? 'Enviando…' : complete ? 'Aplicar carta' : 'Elige las acciones de la carta'}</button>
+      </div>`;
+    };
+    const bind = () => {
+      app.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { picks[b.dataset.k] = +b.dataset.ci; renderGame(); }));
+      document.getElementById('apply').onclick = () => {
+        if (!desc.choices.every((c) => picks[c.key] !== undefined)) return;
+        ON.picks.sent = true;
+        netSend({ t: 'act', device: myDevice, a: { t: 'picks', picks: { ...picks } } });
+        renderGame();
+      };
+    };
+    setPanel(html, bind);
+  }
+
+  // Panel de espera mientras juega otro (en su móvil o un bot).
+  function waitingPanel(p) {
+    const stepNo = G.phase === 'trade' ? 1 : G.phase === 'card' ? 3 : 2;
+    const remote = !p.isBot && !isMine(p);
+    const away = remote && !peerOnline(p.device);
+    return `<div class="turnbox">${steps(stepNo)}
+      <div class="bigturn">${p.isBot ? '🤖' : '🙂'} Juega <b>${esc(p.name)}</b></div>
+      ${G.turnOps && G.turnOps.length ? `<div class="ops">${esc(opsText(G.turnOps))}</div>` : ''}
+      <p class="hint">${p.isBot ? 'El bot está jugando…' : away ? 'Se ha desconectado: si no vuelve, juega un bot por él.' : G.phase === 'card' ? 'Está eligiendo las acciones de la carta…' : 'Está comprando y vendiendo en su móvil…'}
+        ${remote || (ON && !ON.host && !p.isBot) ? ' <b id="cd"></b>' : ''}</p>
+      ${ON && !ON.host ? '<p class="hint neg hidden" id="hostaway">El anfitrión se ha desconectado. Esperando a que vuelva…</p>' : ''}
+    </div>`;
   }
 
   // ======================= HOJA =======================

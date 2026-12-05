@@ -354,3 +354,16 @@ button.whats { background: #25d366; border-color: #25d366; color: #fff; }
 
 .brand { margin: 0; text-align: center; line-height: 0; }
 .brand img { width: 190px; height: 190px; border-radius: 50%; mix-blend-mode: multiply; }
+
+/* v0.9: online */
+button.online { background: #1d6fd1; border-color: #1d6fd1; color: #fff; }
+.bigin { width: 100%; box-sizing: border-box; font-size: 18px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid rgba(0,0,0,.15); background: var(--card, #fff); color: inherit; }
+.bigin.code { text-align: center; letter-spacing: 8px; font-weight: 800; text-transform: uppercase; font-size: 24px; }
+.roomcode { text-align: center; margin: 8px 0 14px; }
+.roomcode span { display: block; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; opacity: .7; }
+.roomcode b { display: block; font-size: 44px; letter-spacing: 10px; font-weight: 800; margin-top: 4px; }
+.lobbylist > div { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px; border-bottom: 1px solid rgba(0,0,0,.07); font-size: 17px; }
+.lobbylist small { opacity: .6; }
+.lobbylist .ok { color: #1d7a46; font-size: 12px; }
+.brand.small img { width: 110px; height: 110px; }
+.hint.neg { color: #b3261e; font-weight: 600; }
