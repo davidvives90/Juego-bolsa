@@ -25,6 +25,10 @@ const BASE = process.argv[3] || 'http://127.0.0.1:8765/index.html?net=local';
   await H.click('#lb-start');
   await H.waitForTimeout(3500);
   for (const P of [H, V]) { const ok = await P.$('.card #ok:not(.hidden)'); if (ok) await ok.click(); }
+  // Reacciones: el invitado manda un emoji y le sale al anfitrión
+  await V.waitForTimeout(800);
+  if (await V.$('#emo')) { await V.click('#emo'); await V.click('[data-emo="🔥"]'); await H.waitForTimeout(400); console.log('emoji en anfitrión:', !!(await H.$('.emofly'))); await H.screenshot({ path: `${OUT}/2b-emoji.png` }); }
+  else console.log('emoji: sin botón');
   const shots = {};
   let guestTurns = 0;
   const tap = (P, sel) => P.click(sel, { timeout: 1500 }).catch(() => {});

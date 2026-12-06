@@ -495,3 +495,29 @@ button.quick { margin: 0 0 14px; }
 .game.big .matrix.compact table { min-width: 0; }
 .board.xdense .head small { font-size: 6.5px; letter-spacing: -.3px; }
 .game.land .matrix { max-height: 34vh; }
+/* v0.16: partida guiada, reacciones, liga */
+.topbar .tbr { display: flex; gap: 4px; min-width: 24px; justify-content: flex-end; }
+.primary.tutbtn { background: #2e9e3e; color: #fff; margin-bottom: 10px; }
+#tut { position: fixed; left: 50%; transform: translateX(-50%) translateY(10px); width: min(92vw, 460px); z-index: 120; opacity: 0; pointer-events: none;
+  background: #14213d; color: #fff; border-radius: 16px; padding: 14px 14px 10px; box-shadow: 0 10px 30px rgba(0,0,0,.35); transition: opacity .25s, transform .25s; font-size: 15px; line-height: 1.4; }
+#tut.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+#tut.top { top: calc(52px + var(--sat, 0px)); }
+#tut.bottom { bottom: calc(16px + var(--sab, 0px)); }
+#tut b { color: #f5c400; }
+#tut .tb { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+#tut .tb span { font-size: 12px; opacity: .7; }
+#tut .tb button { width: auto; padding: 8px 18px; margin: 0; }
+.tut-hl { outline: 3px solid #f5c400; outline-offset: 2px; border-radius: 10px; animation: tutPulse 1.4s infinite; }
+@keyframes tutPulse { 50% { outline-color: rgba(245,196,0,.25); } }
+#emobar { position: fixed; top: calc(46px + var(--sat, 0px)); right: 8px; z-index: 110; display: flex; flex-wrap: wrap; gap: 4px; width: 200px;
+  background: var(--felt-2); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+#emobar button { font-size: 26px; background: transparent; padding: 4px; width: 44px; height: 44px; }
+.emofly { position: fixed; bottom: 22%; z-index: 130; display: flex; flex-direction: column; align-items: center; pointer-events: none; animation: emoUp 2.6s ease-out forwards; }
+.emofly span { font-size: 54px; }
+.emofly small { background: rgba(0,0,0,.6); color: #fff; border-radius: 8px; padding: 1px 6px; font-size: 12px; }
+@keyframes emoUp { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { transform: translateY(-20px) scale(1.1); opacity: 1; } 100% { transform: translateY(-260px) scale(1); opacity: 0; } }
+.stats.league tr.lead td { font-weight: 700; }
+.dailybox a { color: var(--gold-text); font-weight: 600; }
+.cloudbox { background: var(--felt-2); border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; font-size: 14px; }
+.cloudbox small { display: block; color: var(--muted); margin: 4px 0 6px; }
+.cloudbox button { margin: 6px 0 0; }

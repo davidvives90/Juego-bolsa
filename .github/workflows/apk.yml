@@ -46,8 +46,23 @@ jobs:
           awk -v v="## $VERSION" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > release-notes.md
           cat release-notes.md
 
+      - name: Preparar la firma fija (si está en los secretos)
+        env:
+          KS_B64: ${{ secrets.BOLSA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/bolsa.jks"
+            echo "BOLSA_KEYSTORE=$RUNNER_TEMP/bolsa.jks" >> "$GITHUB_ENV"
+            echo "Firma fija: sí"
+          else
+            echo "Firma fija: no (se usa la de depuración)"
+          fi
+
       - name: Compilar APK (debug)
         working-directory: android
+        env:
+          BOLSA_KS_PASS: ${{ secrets.BOLSA_KS_PASS }}
+          BOLSA_KEY_ALIAS: ${{ secrets.BOLSA_KEY_ALIAS }}
         run: |
           sed -i "s/versionCode [0-9]*/versionCode ${{ steps.ver.outputs.code }}/; s/versionName \".*\"/versionName \"${{ steps.ver.outputs.version }}\"/" app/build.gradle
           chmod +x gradlew

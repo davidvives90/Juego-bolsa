@@ -22,7 +22,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Firma fija (si el workflow la tiene en los secretos): así las actualizaciones se instalan encima y la huella
+    // SHA-1 no cambia (la necesita Google Play Games). Sin secretos se usa la firma de depuración de siempre.
+    signingConfigs {
+        bolsa {
+            def ks = System.getenv("BOLSA_KEYSTORE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("BOLSA_KS_PASS")
+                keyAlias System.getenv("BOLSA_KEY_ALIAS")
+                keyPassword System.getenv("BOLSA_KS_PASS")
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (System.getenv("BOLSA_KEYSTORE")) signingConfig signingConfigs.bolsa
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

@@ -67,11 +67,30 @@
       }
       if (!st.best || r.wealth > st.best.value) st.best = { name: pl.name, value: r.wealth, date };
     });
+    // Liga entre amigos: puntos por puesto para los jugadores de verdad (los bots no puntúan). Una temporada por mes.
+    const humans = rk.filter((r) => !G.players[r.id].isBot);
+    if (humans.length && !G.tutorial) {
+      const season = date.slice(0, 7);
+      st.league = st.league || {};
+      const L = st.league[season] || (st.league[season] = {});
+      G.leaguePts = {};
+      rk.forEach((r, pos) => {
+        const pl = G.players[r.id];
+        if (pl.isBot) return;
+        const pts = LEAGUE_PTS[pos] || 1;
+        const e = L[pl.name] || (L[pl.name] = { pts: 0, played: 0, won: 0, best: 0 });
+        e.pts += pts; e.played += 1; if (pos === 0) e.won += 1; e.best = Math.max(e.best, r.wealth);
+        G.leaguePts[pl.name] = pts;
+      });
+      const seasons = Object.keys(st.league).sort().slice(-12);
+      st.league = Object.fromEntries(seasons.map((k) => [k, st.league[k]]));
+    }
     st.total += 1;
     st.games.unshift({ date, rounds: G.round - 1, companies: G.companies.length, ranking: rk.map((r) => ({ name: r.name, wealth: r.wealth, bot: G.players[r.id].isBot })) });
     st.games = st.games.slice(0, 20);
     localStorage.setItem(STATS_KEY, JSON.stringify(st));
     G.statsSaved = true;
+    setTimeout(() => { cloudSync().catch(() => {}); }, 1500);
     save();
   }
   const ACH = [
@@ -92,13 +111,79 @@
     { id: 'reto', ico: '📅', name: 'Retador', desc: 'Juega un reto del día', test: () => !!G.daily },
     { id: 'veterano', ico: '🎖️', name: 'Veterano', desc: 'Juega 10 partidas', test: (x) => x.ps.played >= 10 },
   ];
+  const LEAGUE_PTS = [10, 6, 4, 3, 2, 1];
+  const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const seasonName = (k) => `${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`;
+  const leagueRows = (L) => Object.entries(L || {}).sort((a, b) => b[1].pts - a[1].pts || b[1].won - a[1].won || b[1].best - a[1].best);
+  function leagueHtml(st) {
+    const seasons = Object.keys(st.league || {}).sort();
+    if (!seasons.length) return '';
+    const cur = new Date().toISOString().slice(0, 7);
+    const rows = leagueRows(st.league[cur]);
+    const prev = seasons.filter((k) => k < cur).slice(-1)[0];
+    const champ = prev ? leagueRows(st.league[prev])[0] : null;
+    return `<h4>🏆 Liga de ${seasonName(cur)}</h4>
+      ${rows.length ? `<table class="stats league"><tr><th></th><th></th><th>Puntos</th><th>Partidas</th><th>Ganadas</th></tr>
+        ${rows.map(([n, e], i) => `<tr class="${i === 0 ? 'lead' : ''}"><td>${['🥇', '🥈', '🥉'][i] || i + 1 + 'º'}</td><td>${esc(n)}</td><td><b>${e.pts}</b></td><td>${e.played}</td><td>${e.won}</td></tr>`).join('')}</table>`
+        : '<p class="hint">Aún no hay partidas este mes.</p>'}
+      <p class="hint">Puntos por partida: 1º 10 · 2º 6 · 3º 4 · 4º 3 · 5º 2 · 6º 1. Solo puntúan las personas. Cada mes empieza una temporada nueva.</p>
+      ${champ ? `<div class="bestbox">👑 Campeón de ${seasonName(prev)}: <b>${esc(champ[0])}</b> con ${champ[1].pts} puntos</div>` : ''}`;
+  }
   const fmtDate = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+
+  // ======================= NUBE (Google Play Games, preparado) =======================
+  const Cloud = window.BolsaCloud || { available: () => false, player: () => null };
+  // Mezcla lo del móvil con lo de la nube sin perder nada: de cada cosa se queda la versión con más partidas.
+  function mergeStats(a, b) {
+    if (!b) return a;
+    const out = Object.assign({}, a);
+    out.players = Object.assign({}, b.players || {}, a.players || {});
+    for (const [n, pb] of Object.entries(b.players || {})) {
+      const pa = (a.players || {})[n];
+      if (pa && pb.played > pa.played) out.players[n] = { ...pb, ach: Object.assign({}, pb.ach || {}, pa.ach || {}) };
+      else if (pa) out.players[n] = { ...pa, ach: Object.assign({}, pb.ach || {}, pa.ach || {}) };
+    }
+    out.best = [a.best, b.best].filter(Boolean).sort((x, y) => y.value - x.value)[0] || null;
+    const seen = new Set();
+    out.games = [...(a.games || []), ...(b.games || [])].filter((g) => !seen.has(g.date) && seen.add(g.date)).sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, 20);
+    out.total = Math.max(a.total || 0, b.total || 0);
+    out.league = Object.assign({}, b.league || {});
+    for (const [k, L] of Object.entries(a.league || {})) {
+      out.league[k] = Object.assign({}, out.league[k] || {});
+      for (const [n, e] of Object.entries(L)) if (!out.league[k][n] || e.played >= out.league[k][n].played) out.league[k][n] = e;
+    }
+    return out;
+  }
+  async function cloudSync() {
+    if (!Cloud.available() || !Cloud.player()) return;
+    const remote = await Cloud.load();
+    if (remote && remote.stats) {
+      localStorage.setItem(STATS_KEY, JSON.stringify(mergeStats(getStats(), remote.stats)));
+      const d = Object.assign({}, remote.daily || {}, getDaily());
+      localStorage.setItem(DAILY_KEY, JSON.stringify(d));
+    }
+    await Cloud.save({ v: 1, stats: getStats(), daily: getDaily() });
+  }
+  function cloudHtml() {
+    const pl = Cloud.player();
+    if (!Cloud.available()) return `<div class="cloudbox">☁️ <b>Google Play Games</b><br><small>Pronto podrás iniciar sesión con tu cuenta de Google Play Games para guardar en la nube tus récords, tu liga y tus logros, y no perderlos al cambiar de móvil. Llegará con la versión de Google Play.</small></div>`;
+    return `<div class="cloudbox">☁️ <b>Google Play Games</b><br>${pl ? `<small>Conectado como <b>${esc(pl.name)}</b>. Tus récords, liga y logros se guardan en la nube.</small><button class="secondary" id="csync">Sincronizar ahora</button>`
+      : '<small>Inicia sesión para guardar en la nube tus récords, liga y logros.</small><button class="primary" id="clogin">Iniciar sesión con Google Play Games</button>'}</div>`;
+  }
+  function bindCloud() {
+    const li = document.getElementById('clogin');
+    if (li) li.onclick = async () => { const r = await Cloud.signIn(false); if (r.ok) { await cloudSync(); toast('Conectado y sincronizado'); showStats(); } else toast('No se ha podido iniciar sesión'); };
+    const sy = document.getElementById('csync');
+    if (sy) sy.onclick = async () => { await cloudSync(); toast('Sincronizado'); showStats(); };
+  }
 
   function showStats() {
     const st = getStats();
     const names = Object.keys(st.players).sort((a, b) => st.players[b].won - st.players[a].won || st.players[b].played - st.players[a].played);
     openSheet(`<div class="card"><div class="kind">Guardado en este móvil</div><h3>Récords</h3>
       ${st.best ? `<div class="bestbox">🏆 Mayor fortuna: <b>${fmt(st.best.value)} €</b><br>${esc(st.best.name)} · ${fmtDate(st.best.date)}</div>` : '<p>Aún no hay partidas terminadas.</p>'}
+      ${cloudHtml()}
+      ${leagueHtml(st)}
       ${names.length ? `<h4>Jugadores</h4><table class="stats"><tr><th></th><th>Partidas</th><th>Ganadas</th><th>Mejor</th><th>Media</th></tr>
         ${names.map((n) => { const p = st.players[n]; return `<tr><td>${esc(n)}</td><td>${p.played}</td><td>${p.won} <small>(${Math.round((p.won / p.played) * 100)} %)</small></td><td>${fmt(p.best)}</td><td>${fmt(Math.round(p.sum / p.played / 100) * 100)}</td></tr>`; }).join('')}</table>` : ''}
       ${names.some((n) => st.players[n].ach) ? `<h4>Logros</h4><div class="achlist">${names.map((n) => {
@@ -112,6 +197,7 @@
         ${st.total ? '<button class="secondary danger" id="wipe">Borrar estadísticas</button>' : ''}
       </div></div>`, { center: true });
     document.getElementById('ok').onclick = closeSheet;
+    bindCloud();
     const wipe = document.getElementById('wipe');
     if (wipe) wipe.onclick = () => {
       if (wipe.dataset.sure) { localStorage.removeItem(STATS_KEY); closeSheet(); toast('Estadísticas borradas'); return; }
@@ -253,6 +339,70 @@
     return `<p class="hello">Hola, ${esc(me.name)} 👋 · ${ps.won} de ${ps.played} partidas ganadas</p>`;
   }
 
+  // ======================= PARTIDA GUIADA =======================
+  // Partida corta contra un bot fácil con consejos paso a paso que se cierran con «Entendido».
+  const TUT = {
+    board: { at: '.board', pos: 'bottom', t: '👋 <b>Bienvenido a La Bolsa.</b> Esto es el tablero: cada columna es una empresa y la bolita marca el precio de su acción, de 100 a 2.500. Todas empiezan en 1.000.' },
+    table: { at: '.matrix', pos: 'bottom', t: '👥 Aquí ves las acciones y el dinero de cada jugador. Tu fila está marcada en amarillo. «Total» es lo que vale todo lo tuyo: <b>gana quien más Total tenga al final</b>.' },
+    buy: { at: '.panel-area .row', pos: 'top', t: '🛒 <b>Paso 1: comprar o vender.</b> Pulsa <b>+</b> para comprar y <b>−</b> para vender, al precio del tablero. Arriba eliges cuántas de golpe. Prueba a comprar unas cuantas.' },
+    flip: { at: '#endturn', pos: 'top', t: '🂠 <b>Paso 2: girar carta.</b> Cuando acabes de comprar, gira la carta. Moverá los precios de algunas empresas.' },
+    choose: { at: '.panel-area .card', pos: 'top', t: '👆 <b>Paso 3: elegir.</b> Esta carta te deja decidir: toca la empresa que quieres que suba (o la que quieres que baje). Consejo: haz subir las que tienes.' },
+    result: { at: '.board', pos: 'bottom', t: '📈 La carta ya se ha aplicado y el tablero se ha movido. Si una acción pasa de 2.500, <b>cobras el exceso</b> por cada acción. Si baja de 100, eliges <b>pagar</b> o <b>entregar</b> esas acciones.' },
+    bot: { at: '.panel-area', pos: 'top', t: '🤖 Ahora juega el bot: compra, gira su carta y elige. Tú solo mira cómo se mueve el tablero.' },
+    roundend: { at: null, pos: 'top', t: '🏁 <b>Fin de ronda:</b> sale una carta de mercado que afecta a todos (dividendos, Hacienda…) y la clasificación. Esta partida dura 3 rondas.' },
+    end: { at: null, pos: 'top', t: '🎉 <b>¡Ya sabes jugar!</b> Prueba el modo Broker para ataques y subastas, o el Avanzado con 25 empresas, sectores y préstamos.' },
+  };
+  function startTutorial() {
+    const me = cfg.players.find((x) => x.type === 'human');
+    startGame({ players: [{ name: (me && me.name) || 'Jugador 1', type: 'human' }, { name: 'Bot Lola', type: 'facil' }],
+      gameMode: 'classic', mode: 'rounds', roundLimit: 3, numCompanies: 4, maxHoldings: 0, tutorial: true });
+  }
+  let tutShown = null;
+  function tutTip(key) {
+    if (!G || !G.tutorial) return;
+    G.tutSeen = G.tutSeen || [];
+    if (G.tutSeen.includes(key) || tutShown) return;
+    const tip = TUT[key];
+    if (!tip) return;
+    tutShown = key;
+    let el = document.getElementById('tut');
+    if (!el) { el = document.createElement('div'); el.id = 'tut'; document.body.appendChild(el); }
+    const n = Object.keys(TUT).indexOf(key) + 1;
+    el.className = 'show ' + tip.pos;
+    el.innerHTML = `<div class="tt">${tip.t}</div><div class="tb"><span>${n}/${Object.keys(TUT).length}</span><button class="primary" id="tutok">Entendido</button></div>`;
+    document.querySelectorAll('.tut-hl').forEach((x) => x.classList.remove('tut-hl'));
+    const target = tip.at && document.querySelector(tip.at);
+    if (target) target.classList.add('tut-hl');
+    document.getElementById('tutok').onclick = () => {
+      G.tutSeen.push(key); tutShown = null; el.className = '';
+      document.querySelectorAll('.tut-hl').forEach((x) => x.classList.remove('tut-hl'));
+      save();
+      tutNext();
+    };
+  }
+  // Decide qué consejo toca según el momento de la partida.
+  function tutNext() {
+    if (!G || !G.tutorial || tutShown) return;
+    const p = G.players[G.current];
+    if (G.phase === 'ended') return tutTip('end');
+    if (document.querySelector('.roundend')) return tutTip('roundend');
+    if (G.phase === 'trade' && isMine(p) && document.getElementById('endturn')) {
+      for (const k of ['board', 'table', 'buy', 'flip']) if (!(G.tutSeen || []).includes(k)) return tutTip(k);
+    }
+    if (G.phase === 'card' && isMine(p) && document.getElementById('apply')) return tutTip('choose');
+    if (G.phase === 'played' && isMine(p)) return tutTip('result');
+    if (p.isBot && (G.tutSeen || []).includes('flip')) return tutTip('bot');
+  }
+  // Re-colocar el resaltado tras cada repintado
+  function tutAfterRender() {
+    if (!G || !G.tutorial) return;
+    if (tutShown) {
+      const tip = TUT[tutShown];
+      const target = tip.at && document.querySelector(tip.at);
+      if (target && !target.classList.contains('tut-hl')) target.classList.add('tut-hl');
+    } else setTimeout(tutNext, 350);
+  }
+
   // ======================= RETO DIARIO =======================
   // Misma semilla para todos el mismo día: mismas cartas y mismas noticias. Cuenta el primer intento.
   const DAILY_KEY = 'bolsa.reto.v1';
@@ -315,6 +465,7 @@
         <h1 class="brand"><img src="img/logo.png" alt="La Bolsa"></h1>
         <p class="tagline">Compra, vende y aguanta el lunes negro.</p>
         ${greeting()}
+        ${getStats().total ? '' : '<button class="primary tutbtn" id="tutorial">🎓 Primera partida guiada: aprende jugando</button>'}
         <button class="primary quick" id="quick">⚡ Partida rápida: tú contra 2 bots, 5 rondas</button>
         ${dailyButton()}
         ${canResume ? `<button class="primary" id="resume">Continuar partida${saved.online ? ' online' : ''} (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
@@ -388,7 +539,8 @@
         <button class="primary" id="start">Empezar partida en este móvil</button>
         <button class="primary online" id="online">🌐 Jugar online (cada uno en su móvil)</button>
         <button class="secondary" id="howto">Cómo se juega</button>
-        <button class="secondary" id="stats">🏆 Récords y estadísticas</button>
+        ${getStats().total ? '<button class="secondary" id="tutorial2">🎓 Partida guiada</button>' : ''}
+        <button class="secondary" id="stats">🏆 Liga, récords y estadísticas</button>
       </div>`;
 
     app.querySelectorAll('.pname').forEach((el) => el.addEventListener('input', () => { cfg.players[el.dataset.i].name = el.value; storeCfg(); }));
@@ -425,6 +577,10 @@
       startGame({ players: [{ name: (me && me.name) || 'Jugador 1', type: 'human' }, { name: 'Bot Lola', type: 'normal' }, { name: 'Bot Max', type: 'dificil' }], mode: 'rounds', roundLimit: 5, numCompanies: 5 });
     };
     document.getElementById('howto').onclick = showHowTo;
+    const tb = document.getElementById('tutorial');
+    if (tb) tb.onclick = startTutorial;
+    const tb2 = document.getElementById('tutorial2');
+    if (tb2) tb2.onclick = startTutorial;
     document.getElementById('stats').onclick = showStats;
     const resume = document.getElementById('resume');
     if (resume) resume.onclick = () => {
@@ -472,9 +628,10 @@
       floorPay: C.floorPay, roundCards: C.roundCards, startCash: C.startCash, numCompanies: C.numCompanies,
       bankruptcy: !!C.bankruptcy, rescueCash: 1000, maxHoldings: +C.maxHoldings || 0,
       attacks: !!C.attacks, auctions: !!C.auctions, chains: !!C.chains, doubleFinal: !!C.doubleFinal, goals: !!C.goals,
-      sectors: !!C.sectors, loans: !!C.loans,
+      sectors: !!C.sectors, loans: !!C.loans, drawStarter: !C.tutorial,
     }, players, C.seed);
     if (C.daily) G.daily = C.daily;
+    if (C.tutorial) { G.tutorial = true; G.tutSeen = []; tutShown = null; }
     lastHuman = null;
     save();
     showDraw().then(runGame);
@@ -764,7 +921,7 @@
         <div class="topbar">
           <button id="menu" aria-label="Menú">☰</button>
           <div class="who">${progress} · ${p.isBot ? '🤖' : '🙂'} ${esc(p.name)}</div>
-          ${peekLeft().length ? `<button id="peek" class="peekbtn" aria-label="Próximas cartas">👁 ${peekLeft().length}</button>` : '<div></div>'}
+          <div class="tbr">${G.online && ON ? '<button id="emo" class="peekbtn" aria-label="Reacciones">😀</button>' : ''}${peekLeft().length ? `<button id="peek" class="peekbtn" aria-label="Próximas cartas">👁 ${peekLeft().length}</button>` : ''}</div>
         </div>
         <div class="board ${n > 7 ? 'dense' : ''} ${n > 12 ? 'xdense' : ''}">
           ${secRow}
@@ -781,8 +938,11 @@
     document.getElementById('menu').onclick = showMenu;
     const pk = document.getElementById('peek');
     if (pk) pk.onclick = showPeek;
+    const em = document.getElementById('emo');
+    if (em) em.onclick = toggleEmoBar;
     app.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => showPortfolio(G.players[+b.dataset.pl])));
     if (panel) panel.bind();
+    tutAfterRender();
     if (keepScroll) { const pa = app.querySelector('.panel-area'); if (pa) pa.scrollTop = keepScroll; }
     if (keepWin) window.scrollTo(0, keepWin);
   }
@@ -1227,6 +1387,7 @@
       </div>`, { center: true });
       setTimeout(() => animateTo(G.companies.map((c) => c.price)), 250);
       setTimeout(() => fxFor(r.roundEvents), 400);
+      setTimeout(() => tutTip('roundend'), 600);
       document.getElementById('ok').onclick = () => { closeSheet(); resolve(); };
     });
   }
@@ -1291,6 +1452,7 @@
       <p class="tagline">${G.daily ? `📅 Reto del día ${fmtDate(G.daily + 'T12:00:00')} · ` : ''}${G.round - 1} rondas · ${G.cardsDrawn} cartas</p>
       ${G.daily ? dailyResultHtml() : ''}
       ${rk.map((r, i) => `<div class="rank ${i === 0 ? 'first' : ''}"><span>${i + 1}. ${esc(r.name)}</span><span>${fmt(r.wealth)} €</span></div>`).join('')}
+      ${G.leaguePts && Object.keys(G.leaguePts).length ? `<div class="dailybox">🏆 Liga de ${seasonName(new Date().toISOString().slice(0, 7))}: ${Object.entries(G.leaguePts).map(([n, pts]) => `${esc(n)} +${pts}`).join(' · ')} <a href="#" id="seeleague">Ver liga</a></div>` : ''}
       ${goalsHtml}${achHtml}
       <h2 style="font-size:14px;color:var(--muted);margin:20px 0 8px">Evolución de las acciones</h2>
       <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
@@ -1304,9 +1466,13 @@
       <button class="secondary" id="home">Menú principal</button>
     </div>`;
     if (rk[0] && isMine(G.players[rk[0].id])) setTimeout(() => FX.rain(40), 300);
+    tutShown = null; const te = document.getElementById('tut'); if (te) te.className = '';
+    setTimeout(() => tutTip('end'), 800);
     document.getElementById('share').onclick = shareWhatsApp;
     document.getElementById('copy').onclick = copyShare;
     document.getElementById('stats2').onclick = showStats;
+    const sl = document.getElementById('seeleague');
+    if (sl) sl.onclick = (e) => { e.preventDefault(); showStats(); };
     document.getElementById('again').onclick = () => {
       if (ON && ON.host) { localStorage.removeItem(SAVE_KEY); ON.inGame = false; G = null; ON.ui = {}; pushLobby(); renderLobby(); return; }
       if (ON) { toast('El anfitrión decide la revancha'); return; }
@@ -1342,6 +1508,37 @@
     const first = d && pos >= 0 && d.wealth === rk[pos].wealth && d.pos === pos + 1;
     return `<div class="dailybox">${first ? `📅 Tu marca de hoy: <b>${fmt(d.wealth)} €</b> (${d.pos}º). Compártela y reta a tus amigos: hoy todos juegan las mismas cartas.`
       : d ? `📅 Tu marca de hoy sigue siendo <b>${fmt(d.wealth)} €</b> (${d.pos}º): solo cuenta el primer intento.` : ''}</div>`;
+  }
+
+  // ======================= REACCIONES (online) =======================
+  const EMOS = ['😂', '🔥', '😱', '🤑', '😭', '👏', '😈', '🙏'];
+  let lastEmo = 0;
+  function toggleEmoBar() {
+    let bar = document.getElementById('emobar');
+    if (bar) { bar.remove(); return; }
+    bar = document.createElement('div');
+    bar.id = 'emobar';
+    bar.innerHTML = EMOS.map((e) => `<button data-emo="${e}">${e}</button>`).join('');
+    document.body.appendChild(bar);
+    bar.querySelectorAll('[data-emo]').forEach((b) => (b.onclick = () => {
+      if (Date.now() - lastEmo < 1200) return; // sin spam
+      lastEmo = Date.now();
+      const name = (ON && ON.name) || '';
+      netSend({ t: 'emo', e: b.dataset.emo, name });
+      showEmo(b.dataset.emo, name);
+      bar.remove();
+    }));
+    setTimeout(() => { if (bar.isConnected) bar.remove(); }, 6000);
+  }
+  function showEmo(e, name) {
+    if (!EMOS.includes(e)) return;
+    const el = document.createElement('div');
+    el.className = 'emofly';
+    el.style.left = 15 + Math.random() * 60 + '%';
+    el.innerHTML = `<span>${e}</span><small>${esc(String(name || '').slice(0, 14))}</small>`;
+    document.body.appendChild(el);
+    if (cfg.fx && navigator.vibrate) try { navigator.vibrate(30); } catch (x) { /* nada */ }
+    setTimeout(() => el.remove(), 2600);
   }
 
   // ======================= ONLINE (cada uno desde su móvil) =======================
@@ -1407,6 +1604,7 @@
 
   function onNetMsg(m) {
     if (!ON || !m) return;
+    if (m.t === 'emo') { showEmo(m.e, m.name); return; }
     if (ON.host) {
       if (m.t === 'hello') pushAll();
       if (m.t === 'act') hostAct(m.device, m.a || {});
@@ -1727,4 +1925,6 @@
   window.addEventListener('resize', () => { if (G && G.phase !== 'ended' && app.querySelector('.game')) renderGame(); });
   if (/[?&]debug/.test(location.search)) window.__bolsa = { get G() { return G; }, renderGame };
   renderSetup();
+  // Al abrir la app: si ya se inició sesión en Play Games, sincroniza en silencio
+  if (Cloud.available() && Cloud.player()) Cloud.signIn(true).then((r) => { if (r && r.ok) cloudSync().catch(() => {}); });
 })();

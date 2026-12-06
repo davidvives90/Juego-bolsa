@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.16.0
+
+- **Primera partida guiada** (🎓): una partida corta contra un bot fácil con 9 consejos paso a paso que señalan cada parte de la pantalla. Sale al principio si aún no has jugado y luego en «Partida guiada».
+- **Reacciones online**: botón 😀 arriba durante la partida online para mandar emojis (😂🔥😱🤑😭👏😈🙏) que ven todos al momento.
+- **Liga entre amigos**: cada mes es una temporada. Puntos por puesto (1º 10, 2º 6, 3º 4, 4º 3, 5º 2, 6º 1), solo para personas. Se ve en «Liga, récords y estadísticas», con el campeón del mes anterior, y al final de cada partida sale cuántos puntos ha sumado cada uno.
+- **Google Play Games (preparado)**: la app ya sabe guardar en la nube récords, liga, logros y retos y mezclarlos sin perder nada. Se activará cuando la app esté en Google Play.
+
 ## 0.15.0
 
 - Nuevo modo de juego **Avanzado**: hasta **25 empresas** del IBEX, todo el resto de extras, sectores y préstamos. Con más de 10 empresas la partida se pone **en horizontal**: tablero a la izquierda y jugadores y compras a la derecha.
