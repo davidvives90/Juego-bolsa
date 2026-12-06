@@ -1,6 +1,6 @@
 {
   "name": "juego-bolsa",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "description": "Juego de mesa de bolsa para Android (Capacitor)",
   "scripts": {
@@ -9,7 +9,8 @@
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",
-    "@capacitor/core": "^9.0.0"
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/screen-orientation": "^9.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.0.0"

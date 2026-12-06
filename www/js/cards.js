@@ -222,23 +222,74 @@ const div2 = (target) => div(target, 2);
     });
   });
 
+  // Sectores (para agrupar el tablero y para las noticias de sector).
+  const SECTORS = [
+    { id: 'banca', name: 'Banca y seguros', ico: '🏦' },
+    { id: 'energia', name: 'Energía', ico: '⚡' },
+    { id: 'tecno', name: 'Telecos y tecnología', ico: '📡' },
+    { id: 'consumo', name: 'Consumo y salud', ico: '🛍️' },
+    { id: 'obras', name: 'Construcción e industria', ico: '🏗️' },
+    { id: 'viajes', name: 'Turismo y transporte', ico: '✈️' },
+  ];
+
   // Empresas reales del IBEX 35, cada una con un color claramente distinto.
+  // Las 10 primeras son las de siempre (modo Clásico y Broker); el modo Avanzado llega hasta 25.
   const COMPANIES = [
-    { name: 'Santander', short: 'SAN', color: '#e30613', text: '#ffffff' },
-    { name: 'Iberdrola', short: 'IBE', color: '#2e9e3e', text: '#ffffff' },
-    { name: 'Telefónica', short: 'TEF', color: '#0b5ed7', text: '#ffffff' },
-    { name: 'Repsol', short: 'REP', color: '#ff7a00', text: '#1a1a1a' },
-    { name: 'Inditex', short: 'ITX', color: '#1f1f1f', text: '#ffffff' },
-    { name: 'CaixaBank', short: 'CABK', color: '#f5c400', text: '#1a1a1a' },
-    { name: 'BBVA', short: 'BBVA', color: '#7b3fe4', text: '#ffffff' },
-    { name: 'Ferrovial', short: 'FER', color: '#00a6a6', text: '#ffffff' },
-    { name: 'Aena', short: 'AENA', color: '#e83e8c', text: '#ffffff' },
-    { name: 'Endesa', short: 'ELE', color: '#8b5a2b', text: '#ffffff' },
+    { name: 'Santander', short: 'SAN', color: '#e30613', text: '#ffffff', sector: 'banca' },
+    { name: 'Iberdrola', short: 'IBE', color: '#2e9e3e', text: '#ffffff', sector: 'energia' },
+    { name: 'Telefónica', short: 'TEF', color: '#0b5ed7', text: '#ffffff', sector: 'tecno' },
+    { name: 'Repsol', short: 'REP', color: '#ff7a00', text: '#1a1a1a', sector: 'energia' },
+    { name: 'Inditex', short: 'ITX', color: '#1f1f1f', text: '#ffffff', sector: 'consumo' },
+    { name: 'CaixaBank', short: 'CABK', color: '#f5c400', text: '#1a1a1a', sector: 'banca' },
+    { name: 'BBVA', short: 'BBVA', color: '#7b3fe4', text: '#ffffff', sector: 'banca' },
+    { name: 'Ferrovial', short: 'FER', color: '#00a6a6', text: '#ffffff', sector: 'obras' },
+    { name: 'Aena', short: 'AENA', color: '#e83e8c', text: '#ffffff', sector: 'viajes' },
+    { name: 'Endesa', short: 'ELE', color: '#8b5a2b', text: '#ffffff', sector: 'energia' },
+    { name: 'IAG', short: 'IAG', color: '#c1121f', text: '#ffffff', sector: 'viajes' },
+    { name: 'Cellnex', short: 'CLNX', color: '#1d3557', text: '#ffffff', sector: 'tecno' },
+    { name: 'ACS', short: 'ACS', color: '#6c757d', text: '#ffffff', sector: 'obras' },
+    { name: 'Naturgy', short: 'NTGY', color: '#f4a261', text: '#1a1a1a', sector: 'energia' },
+    { name: 'Grifols', short: 'GRF', color: '#4cc9f0', text: '#1a1a1a', sector: 'consumo' },
+    { name: 'Sabadell', short: 'SAB', color: '#3a86ff', text: '#ffffff', sector: 'banca' },
+    { name: 'Amadeus', short: 'AMS', color: '#9d4edd', text: '#ffffff', sector: 'tecno' },
+    { name: 'Meliá', short: 'MEL', color: '#d4a373', text: '#1a1a1a', sector: 'viajes' },
+    { name: 'Acciona', short: 'ANA', color: '#b5179e', text: '#ffffff', sector: 'obras' },
+    { name: 'Mapfre', short: 'MAP', color: '#9b2226', text: '#ffffff', sector: 'banca' },
+    { name: 'Redeia', short: 'RED', color: '#80b918', text: '#1a1a1a', sector: 'energia' },
+    { name: 'Indra', short: 'IDR', color: '#14213d', text: '#ffffff', sector: 'tecno' },
+    { name: 'Rovi', short: 'ROVI', color: '#06d6a0', text: '#1a1a1a', sector: 'consumo' },
+    { name: 'ArcelorMittal', short: 'MTS', color: '#495057', text: '#ffffff', sector: 'obras' },
+    { name: 'Bankinter', short: 'BKT', color: '#ff9f1c', text: '#1a1a1a', sector: 'banca' },
+  ];
+
+  // Noticias de sector (extra «Sectores»): mueven a todas las empresas de un sector y, a veces,
+  // dejan una consecuencia en cadena para otro sector al final de la ronda siguiente.
+  const SECTOR_NEWS = [
+    { ico: '🏦', title: 'El BCE sube los tipos de interés', sector: 'banca', value: 300, next: { sector: 'obras', value: -300, text: 'las hipotecas caras frenan la construcción' } },
+    { ico: '🏦', title: 'El BCE baja los tipos de interés', sector: 'banca', value: -200, next: { sector: 'obras', value: 300, text: 'vuelven las grúas: crédito barato para obras' } },
+    { ico: '🕵️', title: 'Escándalo de comisiones en la banca', sector: 'banca', value: -400 },
+    { ico: '💶', title: 'Récord de beneficios en los bancos', sector: 'banca', value: 400, next: { sector: 'banca', value: 200, text: 'los bancos reparten más y siguen subiendo' } },
+    { ico: '🛢️', title: 'Se dispara el precio del petróleo', sector: 'energia', value: 400, next: { sector: 'viajes', value: -400, text: 'el combustible caro hunde a las aerolíneas y hoteles' } },
+    { ico: '🛢️', title: 'Se hunde el precio del petróleo', sector: 'energia', value: -400, next: { sector: 'viajes', value: 300, text: 'viajar sale más barato' } },
+    { ico: '🌞', title: 'Verano récord de sol y viento', sector: 'energia', value: 300 },
+    { ico: '⚖️', title: 'Nuevo impuesto a las eléctricas', sector: 'energia', value: -300, next: { sector: 'consumo', value: 200, text: 'baja la luz y la gente gasta más' } },
+    { ico: '🤖', title: 'Fiebre por la inteligencia artificial', sector: 'tecno', value: 500, next: { sector: 'tecno', value: -300, text: 'algunos inversores recogen beneficios' } },
+    { ico: '🔓', title: 'Gran ciberataque mundial', sector: 'tecno', value: -400, next: { sector: 'banca', value: -200, text: 'los bancos también sufren el ataque' } },
+    { ico: '📶', title: 'Subasta del 6G: contratos millonarios', sector: 'tecno', value: 300 },
+    { ico: '🛍️', title: 'Rebajas de récord', sector: 'consumo', value: 300, next: { sector: 'viajes', value: 200, text: 'con el dinero ahorrado, la gente viaja' } },
+    { ico: '💊', title: 'Se aprueba un medicamento estrella', sector: 'consumo', value: 400 },
+    { ico: '📉', title: 'Cae el consumo de las familias', sector: 'consumo', value: -300, next: { sector: 'banca', value: -200, text: 'suben los impagos en los bancos' } },
+    { ico: '🏗️', title: 'Plan europeo de infraestructuras', sector: 'obras', value: 400, next: { sector: 'energia', value: 200, text: 'las obras necesitan mucha energía' } },
+    { ico: '🧱', title: 'Se dispara el precio del acero', sector: 'obras', value: -300 },
+    { ico: '🏠', title: 'Boom de la vivienda', sector: 'obras', value: 300, next: { sector: 'banca', value: 300, text: 'los bancos firman hipotecas sin parar' } },
+    { ico: '✈️', title: 'Año récord de turistas', sector: 'viajes', value: 400, next: { sector: 'consumo', value: 200, text: 'los turistas llenan las tiendas' } },
+    { ico: '🌋', title: 'Una nube de ceniza cierra los aeropuertos', sector: 'viajes', value: -500 },
+    { ico: '🚆', title: 'Huelga general de transporte', sector: 'viajes', value: -300, next: { sector: 'consumo', value: -200, text: 'las tiendas notan la huelga' } },
   ];
 
   // Las de ataque van al final del mazo de tirada (dos de cada); solo entran si la opción está activada.
   ATTACK_CARDS.forEach((c) => { TURN_CARDS.push(c); TURN_CARDS.push({ ...c }); });
-  const api = { TURN_CARDS, ROUND_CARDS, COMPANIES };
+  const api = { TURN_CARDS, ROUND_CARDS, COMPANIES, SECTORS, SECTOR_NEWS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BolsaCards = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.15.0
+
+- Nuevo modo de juego **Avanzado**: hasta **25 empresas** del IBEX, todo el resto de extras, sectores y préstamos. Con más de 10 empresas la partida se pone **en horizontal**: tablero a la izquierda y jugadores y compras a la derecha.
+- **Sectores** (banca, energía, telecos, consumo, construcción, turismo): el tablero se agrupa por sector y al final de algunas rondas sale una **noticia de sector** que mueve a todas sus empresas. Muchas traen un **efecto en cadena** para otro sector en la ronda siguiente (por ejemplo: sube el petróleo → la ronda siguiente bajan aerolíneas y hoteles).
+- **Préstamos del banco**: en tu turno puedes pedir dinero (como mucho lo que vale tu fortuna) y devolverlo cuando quieras. Se paga un 10 % de interés cada ronda. La deuda se resta de tu fortuna y se ve en la tabla.
+- **Gráfica de la fortuna** de cada jugador ronda a ronda en la pantalla final.
+- **Reto del día**: tú contra 3 bots con las mismas cartas y noticias para todos ese día. Cuenta el primer intento y se puede compartir por WhatsApp.
+- Opción de **pantalla**: automática, vertical u horizontal (en «Aspecto y ritmo»).
+- Sectores y préstamos también se pueden activar sueltos en el modo Personalizado. Dos logros nuevos: Banquero y Retador.
+
 ## 0.14.0
 
 - Todos los importes de 1.000 en adelante llevan **punto de millares** (1.000, 25.000, 1.250.000).

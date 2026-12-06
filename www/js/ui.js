@@ -88,6 +88,8 @@
     { id: 'diversificado', ico: '🧺', name: 'Diversificado', desc: 'Acaba con acciones de todas las empresas', test: (x) => x.pl.shares.every((q) => q > 0) },
     { id: 'maraton', ico: '🏃', name: 'Maratón', desc: 'Termina una partida de 20 rondas o más', test: () => G.round - 1 >= 20 },
     { id: 'enred', ico: '🌐', name: 'En red', desc: 'Termina una partida online', test: () => !!G.online },
+    { id: 'banquero', ico: '🏦', name: 'Banquero', desc: 'Pide un préstamo y acaba la partida sin deber nada', test: (x) => (x.pl.track || {}).loans >= 1 && !x.pl.debt },
+    { id: 'reto', ico: '📅', name: 'Retador', desc: 'Juega un reto del día', test: () => !!G.daily },
     { id: 'veterano', ico: '🎖️', name: 'Veterano', desc: 'Juega 10 partidas', test: (x) => x.ps.played >= 10 },
   ];
   const fmtDate = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
@@ -122,13 +124,13 @@
     const rk = E.ranking(G);
     const medals = ['🥇', '🥈', '🥉'];
     return [
-      `📈 *La Bolsa* · partida de ${G.round - 1} rondas con ${G.companies.length} empresas`,
+      G.daily ? `📅 *La Bolsa · Reto del día ${fmtDate(G.daily + 'T12:00:00')}*` : `📈 *La Bolsa* · partida de ${G.round - 1} rondas con ${G.companies.length} empresas`,
       '',
       ...rk.map((r, i) => `${medals[i] || `${i + 1}.`} ${r.name}${G.players[r.id].isBot ? ' 🤖' : ''}: ${fmt(r.wealth)} €`),
       '',
       'Cotizaciones finales: ' + G.companies.map((c) => `${c.short} ${fmt(c.price)}`).join(' · '),
       '',
-      `¿Quién se atreve con la revancha? 🎲`,
+      G.daily ? '¿Lo superas? Hoy todos juegan las mismas cartas 🎯' : `¿Quién se atreve con la revancha? 🎲`,
     ].join('\n');
   }
   function shareWhatsApp() {
@@ -195,7 +197,7 @@
     mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorPay: 200, roundCards: true, startCash: 3000,
     theme: 'light', pace: 'normal', numCompanies: 6, bankruptcy: false,
     attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, fx: true, achievements: true,
-    gameMode: 'classic', maxHoldings: 0,
+    gameMode: 'classic', maxHoldings: 0, sectors: true, loans: true, orient: 'auto',
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
   if (cfg.mode === 'cards') cfg.mode = 'rounds';
@@ -210,20 +212,26 @@
   const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
   // Modos de juego: Clásico y Broker fijan las reglas; Personalizado deja elegirlas todas.
   const PREFS = ['fx', 'achievements']; // preferencias de este móvil, no reglas
-  const RULE_KEYS = ['floorPay', 'roundCards', 'bankruptcy', 'startCash', 'attacks', 'auctions', 'chains', 'doubleFinal', 'goals'];
+  const RULE_KEYS = ['floorPay', 'roundCards', 'bankruptcy', 'startCash', 'attacks', 'auctions', 'chains', 'doubleFinal', 'goals', 'sectors', 'loans'];
   const BASE_RULES = { floorPay: 200, roundCards: true, bankruptcy: false, startCash: 3000 };
   const GAME_MODES = [
     { id: 'classic', ico: '🎲', name: 'Clásico', desc: 'Las reglas del tablero: comprar, vender, cartas de turno y carta de mercado al final de cada ronda. Sin extras.',
-      rules: { ...BASE_RULES, attacks: false, auctions: false, chains: false, doubleFinal: false, goals: false } },
+      rules: { ...BASE_RULES, attacks: false, auctions: false, chains: false, doubleFinal: false, goals: false, sectors: false, loans: false } },
     { id: 'broker', ico: '💼', name: 'Broker', desc: 'El clásico con todo: ataques entre jugadores, subastas, burbujas y rumores, objetivos secretos y ronda final doble.',
-      rules: { ...BASE_RULES, attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true } },
+      rules: { ...BASE_RULES, attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, sectors: false, loans: false } },
+    { id: 'advanced', ico: '🏦', name: 'Avanzado', desc: 'Hasta 25 empresas agrupadas por sectores, noticias que mueven sectores enteros y en cadena, y préstamos del banco. Con muchas empresas se juega en horizontal.',
+      rules: { ...BASE_RULES, attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, sectors: true, loans: true } },
     { id: 'custom', ico: '⚙️', name: 'Personalizado', desc: 'Tú eliges cada regla (suelo, bancarrota, dinero inicial…) y cada extra.', rules: null },
   ];
   // Configuración que vale para la partida según el modo elegido.
   const gameCfg = (base = cfg) => {
     const m = GAME_MODES.find((x) => x.id === base.gameMode) || GAME_MODES[0];
-    return m.rules ? Object.assign({}, base, m.rules) : base;
+    const out = m.rules ? Object.assign({}, base, m.rules) : Object.assign({}, base);
+    // Más de 10 empresas solo en Avanzado y Personalizado
+    if (!bigBoard(out)) out.numCompanies = Math.min(10, out.numCompanies);
+    return out;
   };
+  const bigBoard = (c) => c.gameMode === 'advanced' || c.gameMode === 'custom';
   const modeName = () => (GAME_MODES.find((x) => x.id === cfg.gameMode) || GAME_MODES[0]).name;
   const EXTRAS = [
     ['attacks', '⚔️ Ataques entre jugadores', 'Cartas para mandar a Hacienda a otro, demandarle o lanzarle una OPA hostil.'],
@@ -231,6 +239,8 @@
     ['chains', '🫧 Eventos en cadena', 'Burbujas que suben varias rondas y estallan, y rumores que se cumplen la ronda siguiente.'],
     ['doubleFinal', '🔥 Ronda final doble', 'En la última ronda las subidas, bajadas y dividendos valen el doble.'],
     ['goals', '🎯 Objetivos secretos', 'Cada jugador tiene uno; si lo cumple, cobra un 20 % más al final.'],
+    ['sectors', '📰 Sectores y noticias', 'El tablero se agrupa por sectores (banca, energía…) y salen noticias que mueven un sector entero, a veces en cadena.'],
+    ['loans', '🏦 Préstamos del banco', 'Pide dinero al banco en tu turno y devuélvelo cuando quieras. Se paga un 10 % de interés por ronda.'],
     ['fx', '🔊 Sonidos y vibración', 'Monedas, lluvia de billetes en los cobros grandes y vibración en los golpes.'],
     ['achievements', '🏅 Logros', 'Se desbloquean y se guardan en los récords de este móvil.'],
   ];
@@ -243,13 +253,62 @@
     return `<p class="hello">Hola, ${esc(me.name)} 👋 · ${ps.won} de ${ps.played} partidas ganadas</p>`;
   }
 
+  // ======================= RETO DIARIO =======================
+  // Misma semilla para todos el mismo día: mismas cartas y mismas noticias. Cuenta el primer intento.
+  const DAILY_KEY = 'bolsa.reto.v1';
+  const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const dailySeed = (day) => { let h = 2166136261; for (const ch of 'bolsa-' + day) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  function getDaily() { try { return JSON.parse(localStorage.getItem(DAILY_KEY)) || {}; } catch (e) { return {}; } }
+  function dailyButton() {
+    const d = getDaily()[todayStr()];
+    return `<button class="secondary daily" id="daily">📅 Reto del día${d ? ` · tu marca: ${fmt(d.wealth)} € (${d.pos}º)` : ': todos juegan las mismas cartas hoy'}</button>`;
+  }
+  function startDaily() {
+    const me = cfg.players.find((x) => x.type === 'human');
+    const day = todayStr();
+    startGame({
+      players: [{ name: (me && me.name) || 'Jugador 1', type: 'human' }, { name: 'Bot Lola', type: 'normal' }, { name: 'Bot Paco', type: 'normal' }, { name: 'Bot Max', type: 'dificil' }],
+      gameMode: 'custom', mode: 'rounds', roundLimit: 8, numCompanies: 8, floorPay: 200, roundCards: true, startCash: 3000, bankruptcy: false, maxHoldings: 0,
+      attacks: false, auctions: false, chains: true, doubleFinal: true, goals: false, sectors: true, loans: true,
+      seed: dailySeed(day), daily: day,
+    });
+  }
+  function recordDaily() {
+    if (!G || !G.daily || G.dailySaved) return;
+    const all = getDaily();
+    const rk = E.ranking(G);
+    const pos = rk.findIndex((r) => !G.players[r.id].isBot);
+    if (!all[G.daily] && pos >= 0) all[G.daily] = { wealth: rk[pos].wealth, pos: pos + 1 };
+    // solo los últimos 60 días
+    const keys = Object.keys(all).sort().slice(-60);
+    localStorage.setItem(DAILY_KEY, JSON.stringify(Object.fromEntries(keys.map((k) => [k, all[k]]))));
+    G.dailySaved = true;
+  }
+
+  // ======================= ORIENTACIÓN =======================
+  let orientNow = null;
+  function setOrient(want) { // 'portrait' | 'landscape' | 'auto'
+    if (orientNow === want) return;
+    orientNow = want;
+    const so = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
+    if (!so) return;
+    try { (want === 'auto' ? so.unlock() : so.lock({ orientation: want })).catch(() => {}); } catch (e) { /* sin plugin */ }
+  }
+  const gameOrient = () => {
+    const pref = cfg.orient || 'auto';
+    if (pref !== 'auto') return pref;
+    return G && G.companies.length > 10 ? 'landscape' : 'auto';
+  };
+
   function renderSetup() {
     stopTimer();
+    setOrient(cfg.orient === 'landscape' ? 'auto' : cfg.orient || 'auto');
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { saved = null; }
     const canResume = saved && saved.phase !== 'ended' && saved.version === 4;
     let lastRoom = null;
     try { lastRoom = JSON.parse(localStorage.getItem(ROOM_KEY)); } catch (e) { lastRoom = null; }
+    const gcNow = gameCfg();
     const seg = (name, opts, val) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     app.innerHTML = `
       <div class="setup">
@@ -257,6 +316,7 @@
         <p class="tagline">Compra, vende y aguanta el lunes negro.</p>
         ${greeting()}
         <button class="primary quick" id="quick">⚡ Partida rápida: tú contra 2 bots, 5 rondas</button>
+        ${dailyButton()}
         ${canResume ? `<button class="primary" id="resume">Continuar partida${saved.online ? ' online' : ''} (ronda ${saved.round})</button><div style="height:14px"></div>` : ''}
         ${!canResume && lastRoom && !lastRoom.host ? `<button class="primary" id="rejoin">Volver a la sala ${esc(lastRoom.code)}</button><div style="height:14px"></div>` : ''}
         <div class="panel">
@@ -281,10 +341,12 @@
         </div>
         <div class="panel">
           <h2>Empresas en el tablero</h2>
-          ${seg('numCompanies', [[4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']], cfg.numCompanies)}
-          <div class="legend">${E.Cards.COMPANIES.slice(0, cfg.numCompanies).map((c) => `<span><i style="background:${c.color}"></i>${esc(c.name)}</span>`).join('')}</div>
+          ${seg('numCompanies', [[4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']], gcNow.numCompanies)}
+          ${bigBoard(cfg) ? `${seg('numCompanies', [[12, '12'], [15, '15'], [20, '20'], [25, '25']], gcNow.numCompanies)}
+            <div class="rules">Con más de 10 empresas la partida se juega con el móvil en horizontal.</div>` : ''}
+          <div class="legend">${E.Cards.COMPANIES.slice(0, gcNow.numCompanies).map((c) => `<span><i style="background:${c.color}"></i>${esc(c.name)}</span>`).join('')}</div>
           <div class="manual"><label for="maxHold">¿De cuántas empresas distintas puede tener acciones cada jugador?</label>
-            <select id="maxHold">${[0, ...Array.from({ length: cfg.numCompanies }, (_, i) => i + 1)].map((v) => `<option value="${v}" ${(cfg.maxHoldings || 0) === v ? 'selected' : ''}>${v ? v : 'Sin límite'}</option>`).join('')}</select></div>
+            <select id="maxHold">${[0, ...Array.from({ length: gcNow.numCompanies }, (_, i) => i + 1)].map((v) => `<option value="${v}" ${(cfg.maxHoldings || 0) === v ? 'selected' : ''}>${v ? v : 'Sin límite'}</option>`).join('')}</select></div>
         </div>
         <div class="panel">
           <h2>Duración</h2>
@@ -318,6 +380,9 @@
           ${seg('theme', [['light', 'Modo claro'], ['dark', 'Modo oscuro']], cfg.theme)}
           <div class="field"><label>Cartas de los bots</label></div>
           ${seg('pace', [['turbo', 'Súper rápido'], ['fast', 'Rápido'], ['normal', 'Normal'], ['tap', 'Tocar']], cfg.pace)}
+          <div class="field"><label>Pantalla durante la partida</label></div>
+          ${seg('orient', [['auto', 'Automática'], ['portrait', 'Vertical'], ['landscape', 'Horizontal']], cfg.orient || 'auto')}
+          <div class="rules">Automática: vertical hasta 10 empresas y horizontal con más.</div>
           ${EXTRAS.filter((x) => PREFS.includes(x[0])).map(([k, t, d]) => `<div class="xrow"><div><b>${t}</b><small>${d}</small></div>${seg(k, [[1, 'Sí'], [0, 'No']], cfg[k] ? 1 : 0)}</div>`).join('')}
         </div>
         <button class="primary" id="start">Empezar partida en este móvil</button>
@@ -338,7 +403,7 @@
     app.querySelectorAll('[data-seg]').forEach((segEl) => segEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const key = segEl.dataset.seg;
       const v = b.dataset.v;
-      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' || EXTRAS.some((x) => x[0] === key) ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
+      cfg[key] = ['mode', 'theme', 'pace', 'orient'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' || EXTRAS.some((x) => x[0] === key) ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
       if (cfg.maxHoldings > cfg.numCompanies) cfg.maxHoldings = 0;
       storeCfg(); applyTheme(); renderSetup();
     })));
@@ -353,6 +418,8 @@
       storeCfg(); renderSetup();
     });
     document.getElementById('start').onclick = startGame;
+    const dl = document.getElementById('daily');
+    if (dl) dl.onclick = startDaily;
     document.getElementById('quick').onclick = () => {
       const me = cfg.players.find((x) => x.type === 'human');
       startGame({ players: [{ name: (me && me.name) || 'Jugador 1', type: 'human' }, { name: 'Bot Lola', type: 'normal' }, { name: 'Bot Max', type: 'dificil' }], mode: 'rounds', roundLimit: 5, numCompanies: 5 });
@@ -374,7 +441,7 @@
   function showHowTo() {
     openSheet(`<div class="card"><div class="kind">Reglas</div><h3>Cómo se juega</h3>
       <ul>
-        <li>Hay de 4 a 10 empresas. Cada acción vale entre <b>100</b> y <b>2.500</b> y todas empiezan en 1.000.</li>
+        <li>Hay de 4 a 10 empresas (hasta 25 en el modo Avanzado). Cada acción vale entre <b>100</b> y <b>2.500</b> y todas empiezan en 1.000.</li>
         <li><b>1. Comprar / vender:</b> al precio del tablero, viendo las acciones y el dinero de todos en la tabla.</li>
         <li><b>2. Girar carta:</b> la carta mueve las acciones. Si no hay que elegir nada, se aplica sola.</li>
         <li><b>3. Elegir:</b> si la carta tiene un <b>Elige ⬇</b>, decides qué acción sube o baja (no puede ser una que ya nombra la carta).</li>
@@ -382,7 +449,8 @@
         <li>Cuando todos han jugado, sale la <b>carta de mercado</b> (dividendos, lunes negro, Hacienda…), si está activada, y un resumen de la ronda.</li>
         <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño elige: <b>pagar</b> por acción lo que se haya elegido (200 recomendado, 500, 1.000 o lo que baje) y quedarse las acciones, o <b>entregar</b> sus acciones de esa empresa sin pagar nada. Nunca las dos cosas. Si paga y no le llega el efectivo, se venden otras acciones suyas, las más baratas primero.</li>
         <li><b>Techo:</b> lo que una acción suba por encima de 2.500 lo cobras por cada acción que tengas.</li>
-        <li>Gana quien tenga más dinero sumando el valor de sus acciones.</li>
+        <li><b>Modo Avanzado:</b> hasta 25 empresas agrupadas por sectores. Las <b>noticias de sector</b> mueven un sector entero al final de la ronda, y a veces avisan de otro efecto <b>en cadena</b> para la ronda siguiente. El <b>banco</b> te presta dinero en tu turno (como mucho lo que vale tu fortuna) y cobra un 10 % de interés cada ronda.</li>
+        <li>Gana quien tenga más dinero sumando el valor de sus acciones (y restando lo que debas al banco).</li>
       </ul><button class="primary" id="ok">Entendido</button></div>`, { center: true });
     document.getElementById('ok').onclick = closeSheet;
   }
@@ -404,7 +472,9 @@
       floorPay: C.floorPay, roundCards: C.roundCards, startCash: C.startCash, numCompanies: C.numCompanies,
       bankruptcy: !!C.bankruptcy, rescueCash: 1000, maxHoldings: +C.maxHoldings || 0,
       attacks: !!C.attacks, auctions: !!C.auctions, chains: !!C.chains, doubleFinal: !!C.doubleFinal, goals: !!C.goals,
-    }, players);
+      sectors: !!C.sectors, loans: !!C.loans,
+    }, players, C.seed);
+    if (C.daily) G.daily = C.daily;
     lastHuman = null;
     save();
     showDraw().then(runGame);
@@ -672,7 +742,17 @@
       ? `<span id="clock">${clockText()}</span>`
       : `Ronda ${Math.min(G.round, G.settings.roundLimit)}/${G.settings.roundLimit}`;
     const axis = [2500, 2000, 1500, 1000, 500, 100].map((v) => `<span style="bottom:${((v / 100 - 1) / 25) * 100 + 2}%">${v >= 1000 ? v / 1000 + 'k' : v}</span>`).join('');
-    const trackH = Math.max(180, Math.min(300, Math.round(window.innerHeight * 0.24)));
+    setOrient(gameOrient());
+    const land = window.innerWidth > window.innerHeight && window.innerWidth >= 560;
+    const trackH = land ? Math.max(140, window.innerHeight - 118) : Math.max(180, Math.min(300, Math.round(window.innerHeight * 0.24)));
+    // Fila de sectores encima del tablero (si están agrupados)
+    let secRow = '';
+    if (G.settings.sectors) {
+      const groups = [];
+      G.companies.forEach((c) => { const g = groups[groups.length - 1]; if (g && g.id === c.sector) g.k++; else groups.push({ id: c.sector, k: 1 }); });
+      secRow = '<div></div>' + groups.map((g) => { const x = E.Cards.SECTORS.find((q) => q.id === g.id) || { ico: '', name: '' };
+        return `<div class="sec" style="grid-column:span ${g.k}" title="${esc(x.name)}">${x.ico}${g.k > 1 || n <= 10 ? ` <span>${esc(g.k > 2 || n <= 8 ? x.name : x.name.split(' ')[0])}</span>` : ''}</div>`; }).join('');
+    }
     // Mantener la posición de la lista al volver a pintar el mismo momento del turno (comprar varias veces seguidas)
     const viewKey = `${G.current}-${G.phase}-${G.cardsDrawn}-${G.round}`;
     const oldPA = app.querySelector('.panel-area');
@@ -680,13 +760,14 @@
     const keepWin = renderGame.lastKey === viewKey ? window.scrollY : 0;
     renderGame.lastKey = viewKey;
     app.innerHTML = `
-      <div class="game" style="--track-h:${trackH}px;--n:${n}">
+      <div class="game ${land ? 'land' : ''} ${n > 10 ? 'big' : ''}" style="--track-h:${trackH}px;--n:${n}">
         <div class="topbar">
           <button id="menu" aria-label="Menú">☰</button>
           <div class="who">${progress} · ${p.isBot ? '🤖' : '🙂'} ${esc(p.name)}</div>
           ${peekLeft().length ? `<button id="peek" class="peekbtn" aria-label="Próximas cartas">👁 ${peekLeft().length}</button>` : '<div></div>'}
         </div>
-        <div class="board ${n > 7 ? 'dense' : ''}">
+        <div class="board ${n > 7 ? 'dense' : ''} ${n > 12 ? 'xdense' : ''}">
+          ${secRow}
           <div></div>
           ${G.companies.map((c, i) => `<div class="head" style="background:${c.color};color:${c.text || '#111'}">${c.short}<small id="pr${i}">${fmt(display[i])}</small></div>`).join('')}
           <div class="axis">${axis}</div>
@@ -728,13 +809,27 @@
 
   // Tabla con las acciones y el dinero de todos los jugadores.
   function matrixHtml() {
+    // Con muchas empresas en horizontal: tabla corta (valor de acciones, dinero y total); tocar un jugador muestra su cartera.
+    if (G.companies.length > 10 && window.innerWidth > window.innerHeight) {
+      return `<div class="matrix compact"><table>
+        <thead><tr><th class="pn"></th><th>Acciones</th><th>Dinero</th><th>Total</th></tr></thead>
+        <tbody>${G.players.map((pl) => {
+          const sv = pl.shares.reduce((a, q, ci) => a + q * G.companies[ci].price, 0);
+          const nh = pl.shares.filter((q) => q > 0).length;
+          return `<tr data-pl="${pl.id}" class="${pl.id === G.current ? 'turn' : ''}">
+          <td class="pn">${pl.isBot ? '🤖' : '🙂'} ${esc(pl.name)}</td>
+          <td>${fmt(sv)}<small>${nh ? ` · ${nh} emp.` : ''}</small></td>
+          <td><b>${fmt(pl.cash)}</b>${pl.debt ? `<br><em class="debt">debe ${fmt(pl.debt)}</em>` : ''}</td>
+          <td class="money"><b>${fmt(E.wealth(G, pl))}</b></td></tr>`; }).join('')}</tbody></table>
+        <div class="cbhint">Toca un jugador para ver sus acciones</div></div>`;
+    }
     return `<div class="matrix ${G.companies.length > 7 ? 'dense' : ''}">
       <table>
         <thead><tr><th class="pn"></th>${G.companies.map((c) => `<th><span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span></th>`).join('')}<th class="money">Dinero<br>Total</th></tr></thead>
         <tbody>${G.players.map((pl) => `<tr data-pl="${pl.id}" class="${pl.id === G.current ? 'turn' : ''}">
           <td class="pn">${pl.isBot ? '🤖' : '🙂'} ${esc(pl.name)}</td>
           ${pl.shares.map((q) => `<td class="${q ? 'has' : 'zero'}">${q || '·'}</td>`).join('')}
-          <td class="money"><b>${fmt(pl.cash)}</b><br><span>${fmt(E.wealth(G, pl))}</span></td></tr>`).join('')}</tbody>
+          <td class="money"><b>${fmt(pl.cash)}</b><br><span>${fmt(E.wealth(G, pl))}</span>${pl.debt ? `<br><em class="debt">debe ${fmt(pl.debt)}</em>` : ''}</td></tr>`).join('')}</tbody>
       </table>
     </div>`;
   }
@@ -903,8 +998,9 @@
     return `<div class="summary">
         <div><span>Dinero</span><b>${fmt(pl.cash)} €</b></div>
         <div><span>Acciones</span><b>${fmt(stockValue)} €</b></div>
-        <div><span>Total</span><b>${fmt(pl.cash + stockValue)} €</b></div>
+        <div><span>Total</span><b>${fmt(pl.cash + stockValue - (pl.debt || 0))} €</b></div>
       </div>
+      ${pl.debt ? `<div class="hold"><i style="background:#e0565b"></i><span>🏦 Deuda con el banco</span><span></span><span class="down">−${fmt(pl.debt)} €</span></div>` : ''}
       ${held.length ? held.map((x) => `<div class="hold"><i style="background:${x.c.color}"></i><span>${esc(x.c.name)}</span>
         <span><b>${x.q}</b> × ${fmt(x.c.price)}</span><span>${fmt(x.q * x.c.price)} €</span></div>`).join('')
         : '<div class="hold empty">Sin acciones</div>'}`;
@@ -925,8 +1021,9 @@
       <div class="summary">
         <div><span>Tu dinero</span><b>${fmt(p.cash)} €</b></div>
         <div><span>Tus acciones</span><b>${fmt(stockValue)} €</b></div>
-        <div><span>Total</span><b>${fmt(p.cash + stockValue)} €</b></div>
+        <div><span>Total</span><b>${fmt(p.cash + stockValue - (p.debt || 0))} €</b></div>
       </div>
+      ${G.settings.loans ? loanBox(p) : ''}
       <div class="stepbar"><span>Cantidad</span><div class="seg">${stepOpts.map(([v, l]) => `<button data-step="${v}" class="${String(step) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
       G.companies.map((c, ci) => {
         const canBuy = E.maxBuy(G, p.id, ci);
@@ -946,6 +1043,21 @@
       `${G.online && ON && !ON.host ? '<p class="hint">Tiempo para tu turno: <b id="cd"></b></p>' : ''}<button class="primary endturn" id="endturn">🂠 Girar carta</button></div>`;
   }
 
+  // Préstamos: pedir o devolver de 1.000 en 1.000 (o todo).
+  function loanBox(p) {
+    const maxL = E.maxLoan(G, p.id);
+    const canRepay = Math.min(p.debt || 0, Math.floor(p.cash / 100) * 100);
+    const ask = Math.min(1000, maxL), back = Math.min(1000, canRepay);
+    const rate = G.settings.loanRate || 10;
+    return `<div class="loanbox">
+      <div class="lt">🏦 <b>Banco</b> · ${p.debt ? `debes <b class="down">${fmt(p.debt)} €</b> · intereses ${fmt(Math.max(100, Math.ceil((p.debt * rate) / 100 / 100) * 100))} €/ronda` : `te presta hasta ${fmt(maxL)} € al ${rate} % por ronda`}</div>
+      <div class="lb">
+        <button class="buyb" data-loan="${ask}" ${ask >= 100 ? '' : 'disabled'}>Pedir ${fmt(ask)}</button>
+        <button class="sellb" data-loan="-${back}" ${back >= 100 ? '' : 'disabled'}>Devolver ${fmt(back)}</button>
+        <button class="sellb" data-loan="-${canRepay}" ${canRepay > 1000 ? '' : 'disabled'}>Devolver ${canRepay > 1000 ? fmt(canRepay) : 'todo'}</button>
+      </div></div>`;
+  }
+
   function bindTrade(p) {
     const guest = ON && !ON.host;
     const act = (fn, a) => {
@@ -953,6 +1065,10 @@
     };
     app.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => act(() => E.buy(G, p.id, +b.dataset.b, +b.dataset.q), { t: 'buy', ci: +b.dataset.b, q: +b.dataset.q })));
     app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => act(() => E.sell(G, p.id, +b.dataset.s, +b.dataset.q), { t: 'sell', ci: +b.dataset.s, q: +b.dataset.q })));
+    app.querySelectorAll('[data-loan]').forEach((b) => (b.onclick = () => {
+      const v = +b.dataset.loan;
+      act(() => (v > 0 ? E.borrow(G, p.id, v) : E.repay(G, p.id, -v)), { t: 'loan', amount: v });
+    }));
     app.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => { step = b.dataset.step === 'all' ? 'all' : +b.dataset.step; renderGame(); }));
     document.getElementById('endturn').onclick = () => {
       if (guest) { netSend({ t: 'act', device: myDevice, a: { t: 'flip' } }); const b = document.getElementById('endturn'); b.disabled = true; b.textContent = 'Girando…'; }
@@ -1022,6 +1138,7 @@
       else if (ev.type === 'tax' && ev.amount > 0) { key = 'tax'; amt = -ev.amount; }
       else if (ev.type === 'bonus') { key = 'bonus'; amt = ev.amount; }
       else if (ev.type === 'rescue') { key = 'rescue'; amt = ev.amount; }
+      else if (ev.type === 'interest') { key = 'interest'; amt = -ev.amount; }
       else if (ev.type === 'sue') { key = 'sue'; amt = ev.amount; }
       else if (ev.type === 'auction') { key = 'auction'; amt = ev.amount; }
       else if (ev.type === 'raid' && ev.qty) {
@@ -1047,7 +1164,7 @@
   function moneyBox(events, title) {
     const { cols, rows } = moneyRows(events);
     if (!rows.length) return '';
-    const head = (k) => ({ tax: '🏛', bonus: '🎁', rescue: '🛟 Rescate', sue: '⚖️', auction: '🔨', raid: '⚔️ OPA' })[k] || chipSmall(+k.slice(1));
+    const head = (k) => ({ tax: '🏛', bonus: '🎁', rescue: '🛟 Rescate', interest: '🏦 Intereses', sue: '⚖️', auction: '🔨', raid: '⚔️ OPA' })[k] || chipSmall(+k.slice(1));
     const anyNeg = rows.some((r) => r.total < 0 || (r.text && Object.keys(r.text).length)), anyPos = rows.some((r) => r.total > 0);
     return `<div class="cashbox ${cols.length > 3 ? 'dense' : ''}">
       <div class="cashbox-t">${title || (anyPos && !anyNeg ? '💰 Cobran' : anyNeg && !anyPos ? '💸 Pagan' : '💰 Cobros y pagos')}${!title && cols.length === 1 ? ' ' + head(cols[0]) : ''}</div>
@@ -1091,7 +1208,8 @@
     return new Promise((resolve) => {
       openSheet(`<div class="card roundend">
         <div class="kind">Fin de la ronda ${sm.round}</div>
-        ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado' }) + moneyBox(r.roundEvents) : ''}
+        ${r.roundCard ? cardBox(r.roundCard, { kind: 'Carta de mercado' }) : ''}${moneyBox(r.roundEvents)}
+        ${r.sectorNews && r.sectorNews.length ? `<div class="sectornews">${r.sectorNews.map((nw) => `<div class="${nw.value > 0 ? 'up' : 'down'}"><b>${nw.kind === 'chain' ? 'Efecto en cadena' : '📰 Noticia de sector'}</b>${esc(nw.text)}</div>`).join('')}</div>` : ''}
         ${r.chainNews && r.chainNews.length ? `<div class="chainnews">${r.chainNews.map((t) => `<div>${esc(t)}</div>`).join('')}</div>` : ''}
         ${peekEv ? `<h4>👁 Las próximas ${peekEv.cards.length} cartas</h4>${peekList(peekEv.cards)}<p class="hint">Puedes volver a verlas con el botón 👁 de arriba.</p>` : ''}
         <h4>Así quedan las acciones</h4>
@@ -1156,6 +1274,8 @@
   function renderFinal() {
     stopTimer();
     recordGame();
+    recordDaily();
+    setOrient('auto');
     const rk = E.ranking(G);
     const goalsHtml = G.goalResults ? `<h2 class="fh">🎯 Objetivos secretos</h2><div class="goals">${G.goalResults.map((g) =>
       `<div class="${g.done ? 'ok' : ''}"><b>${esc(G.players[g.pid].name)}</b><span>${esc(g.text)}</span><em>${g.done ? `✅ +${fmt(g.bonus)} €` : '❌'}</em></div>`).join('')}</div>` : '';
@@ -1168,13 +1288,15 @@
     const paths = G.companies.map((c, ci) => `<polyline fill="none" stroke="${c.color}" stroke-width="2" points="${hist.map((h, i) => `${x(i)},${y(h[ci])}`).join(' ')}"/>`).join('');
     app.innerHTML = `<div class="final">
       <h1 class="logo">Fin de la partida</h1>
-      <p class="tagline">${G.round - 1} rondas · ${G.cardsDrawn} cartas</p>
+      <p class="tagline">${G.daily ? `📅 Reto del día ${fmtDate(G.daily + 'T12:00:00')} · ` : ''}${G.round - 1} rondas · ${G.cardsDrawn} cartas</p>
+      ${G.daily ? dailyResultHtml() : ''}
       ${rk.map((r, i) => `<div class="rank ${i === 0 ? 'first' : ''}"><span>${i + 1}. ${esc(r.name)}</span><span>${fmt(r.wealth)} €</span></div>`).join('')}
       ${goalsHtml}${achHtml}
       <h2 style="font-size:14px;color:var(--muted);margin:20px 0 8px">Evolución de las acciones</h2>
       <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
         <line x1="10" x2="${W - 10}" y1="${y(1000)}" y2="${y(1000)}" stroke="rgba(232,183,74,.4)" stroke-dasharray="4 4"/>${paths}</svg>
       <div class="legend">${G.companies.map((c) => `<span><i style="background:${c.color}"></i>${c.short} ${fmt(c.price)}</span>`).join('')}</div>
+      ${wealthChart()}
       <button class="primary whats" id="share">Compartir por WhatsApp</button>
       <button class="secondary" id="copy">Copiar resumen</button>
       <button class="primary" id="again" ${ON && !ON.host ? 'hidden' : ''}>${ON ? 'Revancha con la misma sala' : 'Jugar otra vez'}</button>
@@ -1195,6 +1317,31 @@
       if (ON) { if (ON.host) netSend({ t: 'closed' }); leaveRoom(); }
       renderSetup();
     };
+  }
+
+  // Colores para los jugadores en la gráfica de fortuna
+  const PLAYER_COLORS = ['#e8b74a', '#0b5ed7', '#e30613', '#2e9e3e', '#7b3fe4', '#ff7a00', '#00a6a6', '#e83e8c', '#1f1f1f', '#8b5a2b'];
+  // Gráfica de la fortuna de cada jugador ronda a ronda
+  function wealthChart() {
+    const wh = G.wealthHistory || [];
+    if (wh.length < 2) return '';
+    const W = 320, H = 200, n = wh.length - 1;
+    const max = Math.max(...wh.flat(), 1);
+    const x = (i) => (i / n) * (W - 44) + 40;
+    const y = (v) => H - 14 - (Math.max(0, v) / max) * (H - 28);
+    const ticks = [0, max / 2, max].map((v) => `<text x="36" y="${y(v) + 4}" text-anchor="end" class="ax">${v >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + 'M' : v >= 1000 ? Math.round(v / 1000) + 'k' : Math.round(v)}</text>`).join('');
+    const lines = G.players.map((p, pi) => `<polyline fill="none" stroke="${PLAYER_COLORS[pi % PLAYER_COLORS.length]}" stroke-width="2.5" stroke-linejoin="round" points="${wh.map((row, i) => `${x(i)},${y(row[pi])}`).join(' ')}"/>`).join('');
+    return `<h2 style="font-size:14px;color:var(--muted);margin:20px 0 8px">Evolución de la fortuna de cada jugador</h2>
+      <svg class="chart" viewBox="0 0 ${W} ${H}">${ticks}<line x1="40" x2="${W - 4}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>${lines}</svg>
+      <div class="legend">${G.players.map((p, pi) => `<span><i style="background:${PLAYER_COLORS[pi % PLAYER_COLORS.length]}"></i>${esc(p.name)} ${fmt(E.wealth(G, p))}</span>`).join('')}</div>`;
+  }
+  function dailyResultHtml() {
+    const d = getDaily()[G.daily];
+    const rk = E.ranking(G);
+    const pos = rk.findIndex((r) => !G.players[r.id].isBot);
+    const first = d && pos >= 0 && d.wealth === rk[pos].wealth && d.pos === pos + 1;
+    return `<div class="dailybox">${first ? `📅 Tu marca de hoy: <b>${fmt(d.wealth)} €</b> (${d.pos}º). Compártela y reta a tus amigos: hoy todos juegan las mismas cartas.`
+      : d ? `📅 Tu marca de hoy sigue siendo <b>${fmt(d.wealth)} €</b> (${d.pos}º): solo cuenta el primer intento.` : ''}</div>`;
   }
 
   // ======================= ONLINE (cada uno desde su móvil) =======================
@@ -1291,6 +1438,10 @@
         try { (a.t === 'buy' ? E.buy : E.sell)(G, pa.pid, +a.ci, +a.q); } catch (e) { /* jugada no válida: se ignora */ }
         save(); renderGame();
       }
+      if (a.t === 'loan') {
+        try { const v = +a.amount || 0; if (v > 0) E.borrow(G, pa.pid, v); else E.repay(G, pa.pid, -v); } catch (e) { /* no válida */ }
+        save(); renderGame();
+      }
       if (a.t === 'flip') finishPending();
     }
     if (pa.kind === 'picks' && a.t === 'picks') {
@@ -1375,6 +1526,7 @@
       floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
       bankruptcy: !!cfg.bankruptcy, rescueCash: 1000, maxHoldings: +cfg.maxHoldings || 0,
       attacks: !!cfg.attacks, auctions: !!cfg.auctions, chains: !!cfg.chains, doubleFinal: !!cfg.doubleFinal, goals: !!cfg.goals,
+      sectors: !!cfg.sectors, loans: !!cfg.loans,
     }, players);
     G.online = ON.code;
     ON.inGame = true;

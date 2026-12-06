@@ -28,6 +28,9 @@
     chains: false,          // eventos en cadena: burbujas y rumores
     doubleFinal: false,     // en la última ronda los movimientos valen el doble
     goals: false,           // objetivos secretos con premio al final
+    sectors: false,         // tablero agrupado por sectores y noticias de sector (en grupo y en cadena)
+    loans: false,           // préstamos del banco con intereses por ronda
+    loanRate: 10,           // % de interés por ronda sobre la deuda
     bankruptcy: true,       // false = nadie se queda sin nada: si su fortuna baja de rescueCash, el banco le completa hasta esa cifra
     rescueCash: 1000,
   };
@@ -50,6 +53,13 @@
   }
 
   const nCompanies = (s) => Math.max(4, Math.min(Cards.COMPANIES.length, s.numCompanies || 6));
+  // Empresas de la partida: las n primeras de la lista; con sectores, ordenadas por sector en el tablero.
+  function pickCompanies(s) {
+    const list = Cards.COMPANIES.slice(0, nCompanies(s));
+    if (!s.sectors) return list;
+    const order = Cards.SECTORS.map((x) => x.id);
+    return list.map((c, i) => ({ c, i })).sort((a, b) => order.indexOf(a.c.sector) - order.indexOf(b.c.sector) || a.i - b.i).map((x) => x.c);
+  }
 
   // --- Cartas adaptadas al número de empresas ---
   // Los índices fijos de una carta (0, 1, 2...) son "huecos": al girarla se asignan al azar
@@ -111,7 +121,7 @@
       starterIndex: starter, // posición del sorteado en la lista original
       settings: s,
       rng: seedValue,
-      companies: Cards.COMPANIES.slice(0, nCompanies(s)).map((c) => ({ ...c, price: s.startPrice })),
+      companies: pickCompanies(s).map((c) => ({ ...c, price: s.startPrice })),
       players: players.map((p, i) => ({
         id: i,
         name: p.name,
@@ -119,6 +129,7 @@
         level: p.level || 'normal',
         device: p.device || null,
         cash: s.startCash,
+        debt: 0,
         shares: Cards.COMPANIES.slice(0, nCompanies(s)).map(() => 0),
         track: { sold: 0, maxPayout: 0, floorPaid: 0, rescued: 0, auctions: 0, attacks: 0, wasLast: false },
       })),
@@ -143,7 +154,9 @@
     state.roundStart = state.companies.map((c) => c.price);
     state.roundStartWealth = state.players.map((p) => wealth(state, p));
     state.chains = [];
+    state.sectorChain = [];
     state.floorPending = [];
+    state.wealthHistory = [state.roundStartWealth.slice()];
     if (s.goals) state.players.forEach((p) => { p.goal = makeGoal(state); });
     return state;
   }
@@ -152,8 +165,48 @@
   // Importes con punto de millares siempre (1.000, 4.800, 1.250.000), sin depender del idioma del móvil.
   const fmt = (n) => { const v = Math.round(n); return (v < 0 ? '-' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
   const cellOf = (price) => Math.round(price / STEP); // 1..25
+  // Fortuna = efectivo + acciones al precio del tablero − lo que se debe al banco.
   function wealth(state, p) {
-    return p.cash + p.shares.reduce((sum, q, ci) => sum + q * state.companies[ci].price, 0);
+    return p.cash + p.shares.reduce((sum, q, ci) => sum + q * state.companies[ci].price, 0) - (p.debt || 0);
+  }
+
+  // --- Préstamos del banco (opcional) ---
+  // Se puede deber como mucho lo que vale tu fortuna. Se pide y se devuelve en tu turno de comprar/vender.
+  function maxLoan(state, pid) {
+    if (!state.settings.loans) return 0;
+    const p = state.players[pid];
+    return Math.max(0, Math.floor(wealth(state, p) / STEP) * STEP - (p.debt || 0));
+  }
+  function borrow(state, pid, amount) {
+    if (state.phase !== 'trade' || pid !== state.current) throw new Error('No es tu turno');
+    if (!state.settings.loans) throw new Error('Los préstamos no están activados');
+    amount = Math.floor(amount / STEP) * STEP;
+    if (amount <= 0) return;
+    if (amount > maxLoan(state, pid)) throw new Error(`El banco solo te presta ${fmt(maxLoan(state, pid))} €`);
+    const p = state.players[pid];
+    p.cash += amount; p.debt = (p.debt || 0) + amount;
+    if (p.track) p.track.loans = (p.track.loans || 0) + 1;
+    log(state, `${p.name} pide un préstamo de ${fmt(amount)}`);
+  }
+  function repay(state, pid, amount) {
+    if (state.phase !== 'trade' || pid !== state.current) throw new Error('No es tu turno');
+    const p = state.players[pid];
+    amount = Math.min(Math.floor(amount / STEP) * STEP, p.debt || 0, Math.floor(p.cash / STEP) * STEP);
+    if (amount <= 0) return;
+    p.cash -= amount; p.debt -= amount;
+    log(state, `${p.name} devuelve ${fmt(amount)} al banco`);
+  }
+  // Intereses al final de cada ronda: se pagan del efectivo; lo que no se pueda pagar se suma a la deuda.
+  function chargeInterest(state, events) {
+    for (const p of state.players) {
+      if (!p.debt) continue;
+      const amount = Math.max(STEP, Math.ceil((p.debt * (state.settings.loanRate || 10)) / 100 / STEP) * STEP);
+      const paid = Math.min(Math.floor(p.cash / STEP) * STEP, amount);
+      p.cash -= paid;
+      p.debt += amount - paid;
+      events.push({ type: 'interest', pid: p.id, amount, paid });
+      log(state, `${p.name} paga ${fmt(amount)} de intereses` + (amount > paid ? ` (${fmt(amount - paid)} se suman a su deuda)` : ''));
+    }
   }
   function ranking(state) {
     return state.players
@@ -617,6 +670,37 @@
     return news;
   }
 
+  // --- Noticias de sector (opcional): mueven un sector entero y pueden encadenar otro la ronda siguiente ---
+  function runSectorNews(state, events) {
+    const news = [];
+    const inGame = (sec) => state.companies.map((c, i) => i).filter((i) => state.companies[i].sector === sec);
+    const secName = (id) => { const x = Cards.SECTORS.find((q) => q.id === id); return x ? `${x.ico} ${x.name}` : id; };
+    const shorts = (ids) => ids.map((i) => state.companies[i].short).join(', ');
+    const moveSector = (sec, value) => { const ids = inGame(sec); ids.forEach((ci) => movePrice(state, ci, state.companies[ci].price + value, events)); return ids; };
+    // 1) Consecuencias en cadena que tocaban esta ronda
+    state.sectorChain = state.sectorChain || [];
+    for (const c of state.sectorChain.filter((x) => x.due <= state.round)) {
+      const ids = moveSector(c.sector, c.value);
+      if (ids.length) news.push({ kind: 'chain', text: `🔗 En cadena: ${c.text}. ${secName(c.sector)} ${c.value > 0 ? 'sube' : 'baja'} ${fmt(Math.abs(c.value))} (${shorts(ids)})`, sector: c.sector, value: c.value, cis: ids });
+    }
+    state.sectorChain = state.sectorChain.filter((x) => x.due > state.round);
+    // 2) Noticia nueva (6 de cada 10 rondas), solo de sectores que están en la partida
+    if (nextRandom(state) < 0.6) {
+      const pool = Cards.SECTOR_NEWS.filter((nw) => inGame(nw.sector).length);
+      if (pool.length) {
+        const nw = pool[Math.floor(nextRandom(state) * pool.length)];
+        const ids = moveSector(nw.sector, nw.value);
+        let text = `${nw.ico} ${nw.title}: ${secName(nw.sector)} ${nw.value > 0 ? 'sube' : 'baja'} ${fmt(Math.abs(nw.value))} (${shorts(ids)})`;
+        if (nw.next && inGame(nw.next.sector).length) {
+          state.sectorChain.push({ sector: nw.next.sector, value: nw.next.value, text: nw.next.text, due: state.round + 1 });
+          text += `. Atención: la próxima ronda ${secName(nw.next.sector)} ${nw.next.value > 0 ? 'subirá' : 'bajará'} ${fmt(Math.abs(nw.next.value))}`;
+        }
+        news.push({ kind: 'news', text, sector: nw.sector, value: nw.value, cis: ids });
+      }
+    }
+    return news;
+  }
+
   // --- Subasta (opcional): un paquete de acciones con puja a sobre cerrado ---
   function openAuction(state) {
     const n = state.companies.length;
@@ -712,6 +796,8 @@
         result.roundEvents = [];
       }
       if (state.settings.chains) result.chainNews = runChains(state, result.roundEvents);
+      if (state.settings.sectors) result.sectorNews = runSectorNews(state, result.roundEvents);
+      if (state.settings.loans) chargeInterest(state, result.roundEvents);
       if (!(state.floorPending || []).length) rescueBroke(state, result.roundEvents);
       result.roundSummary = {
         round: state.round,
@@ -723,6 +809,8 @@
         wealthEnd: state.players.map((p) => wealth(state, p)),
       };
       state.roundStartWealth = result.roundSummary.wealthEnd;
+      state.wealthHistory = state.wealthHistory || [];
+      state.wealthHistory.push(result.roundSummary.wealthEnd.slice());
       if (state.players.length > 1) {
         const last = ranking(state).slice(-1)[0];
         const half = state.settings.mode === 'rounds' ? state.round >= state.settings.roundLimit / 2 : state.round >= 3;
@@ -808,7 +896,7 @@
 
   const api = {
     MIN_PRICE, MAX_PRICE, STEP, CELLS, DEFAULT_SETTINGS,
-    createGame, peekTurnCards, canHold, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
+    createGame, peekTurnCards, canHold, maxLoan, borrow, repay, runSectorNews, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
     applyEffects, describe, resolveFloor, resolveAllFloor, autoFloorChoice, canPayFloor, openAuction, placeBid, closeAuction, goalDone, isFinalRound, currentCard, eligibleTurnCards, concretize, randomMap, isTimeUp, fmt, nextRandom, Cards,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

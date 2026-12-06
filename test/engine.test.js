@@ -405,3 +405,74 @@ test('límite de empresas distintas por jugador', () => {
     if (g.phase === 'played') E.endTurn(g, 0);
   }
 });
+
+const playAll = (g) => {
+  while (g.phase !== 'ended') {
+    if (g.phase === 'trade') { Bots.playTrades(g); E.startTurn(g); }
+    if (g.phase === 'card') E.playCard(g, E.pendingCard(g).choices ? Bots.choosePicks(g, g.current) : null);
+    if (g.phase === 'played') E.endTurn(g, 0);
+  }
+};
+
+test('hasta 25 empresas agrupadas por sector, con noticias de sector', () => {
+  const g = E.createGame({ numCompanies: 25, sectors: true, roundLimit: 12, chains: true, attacks: true }, [{ name: 'X', isBot: true }, { name: 'Y', isBot: true, level: 'dificil' }, { name: 'Z', isBot: true }], 7, 0);
+  assert.equal(g.companies.length, 25);
+  assert.equal(new Set(g.companies.map((c) => c.short)).size, 25);
+  // agrupadas: cada sector aparece en un bloque seguido
+  const secs = g.companies.map((c) => c.sector);
+  const blocks = secs.filter((x, i) => i === 0 || secs[i - 1] !== x);
+  assert.equal(blocks.length, new Set(secs).size);
+  let news = 0, chained = 0;
+  while (g.phase !== 'ended') {
+    if (g.phase === 'trade') { Bots.playTrades(g); E.startTurn(g); }
+    if (g.phase === 'card') E.playCard(g, E.pendingCard(g).choices ? Bots.choosePicks(g, g.current) : null);
+    if (g.phase === 'played') {
+      const r = E.endTurn(g, 0);
+      if (r.sectorNews) { news += r.sectorNews.filter((x) => x.kind === 'news').length; chained += r.sectorNews.filter((x) => x.kind === 'chain').length; }
+    }
+    for (const c of g.companies) assert.ok(c.price >= 100 && c.price <= 2500);
+  }
+  assert.ok(news >= 3, 'salen noticias de sector');
+  assert.ok(chained >= 1, 'hay noticias en cadena');
+  assert.equal(g.wealthHistory.length, 13);
+});
+
+test('noticia de sector mueve a todas las empresas del sector', () => {
+  const g = E.createGame({ numCompanies: 10, sectors: true }, [{ name: 'A' }, { name: 'B' }], 3, 0);
+  const before = g.companies.map((c) => c.price);
+  const ev = [];
+  let out = [];
+  for (let k = 0; k < 20 && !out.length; k++) out = E.runSectorNews(g, ev);
+  const n = out[0];
+  assert.ok(n.cis.length >= 1);
+  for (const ci of n.cis) assert.equal(g.companies[ci].sector, n.sector);
+  for (const ci of n.cis) assert.notEqual(g.companies[ci].price, before[ci]);
+});
+
+test('préstamos: pedir, intereses por ronda y devolver', () => {
+  const g = E.createGame({ loans: true, drawStarter: false, roundCards: false }, [{ name: 'A' }, { name: 'B' }], 5, 0);
+  const w0 = E.wealth(g, g.players[0]);
+  assert.equal(E.maxLoan(g, 0), 3000);
+  E.borrow(g, 0, 2000);
+  assert.equal(g.players[0].cash, 5000);
+  assert.equal(g.players[0].debt, 2000);
+  assert.equal(E.wealth(g, g.players[0]), w0, 'pedir prestado no cambia la fortuna');
+  assert.throws(() => E.borrow(g, 0, 2000));
+  E.repay(g, 0, 500);
+  assert.equal(g.players[0].debt, 1500);
+  const noLoans = E.createGame({}, [{ name: 'A' }, { name: 'B' }], 5, 0);
+  assert.throws(() => E.borrow(noLoans, noLoans.current, 100));
+  // fin de ronda: 10 % de interés
+  E.startTurn(g); E.playCard(g, E.pendingCard(g).choices ? Bots.choosePicks(g, g.current) : null); E.endTurn(g, 0);
+  E.startTurn(g); E.playCard(g, E.pendingCard(g).choices ? Bots.choosePicks(g, g.current) : null);
+  const cash = g.players[0].cash;
+  const r = E.endTurn(g, 0);
+  const it = r.roundEvents.find((e) => e.type === 'interest');
+  assert.equal(it.amount, 200);
+  assert.equal(g.players[0].cash, cash - 200);
+  // partida entera con préstamos sin romper nada
+  const g2 = E.createGame({ loans: true, roundLimit: 6 }, [{ name: 'X', isBot: true }, { name: 'Y', isBot: true }], 9, 0);
+  g2.players.forEach((p) => { p.debt = 2000; p.cash += 2000; });
+  playAll(g2);
+  for (const p of g2.players) assert.ok(p.debt >= 2000);
+});
