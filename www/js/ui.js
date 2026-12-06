@@ -195,7 +195,7 @@
     mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorPay: 200, roundCards: true, startCash: 3000,
     theme: 'light', pace: 'normal', numCompanies: 6, bankruptcy: false,
     attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, fx: true, achievements: true,
-    gameMode: 'classic',
+    gameMode: 'classic', maxHoldings: 0,
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
   if (cfg.mode === 'cards') cfg.mode = 'rounds';
@@ -205,7 +205,7 @@
     if (meta) meta.content = cfg.theme === 'dark' ? '#10231c' : '#f3efe6';
   };
   applyTheme();
-  const PACE_MS = { fast: 2000, normal: 5000, tap: 0 };
+  const PACE_MS = { turbo: 900, fast: 2000, normal: 5000, tap: 0 };
   let step = 1; // cantidad por pulsación: 1, 5, 10 o 'all'
   const botNames = ['Bot Lola', 'Bot Paco', 'Bot Rita', 'Bot Max', 'Bot Sara', 'Bot Teo'];
   // Modos de juego: Clásico y Broker fijan las reglas; Personalizado deja elegirlas todas.
@@ -283,6 +283,8 @@
           <h2>Empresas en el tablero</h2>
           ${seg('numCompanies', [[4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']], cfg.numCompanies)}
           <div class="legend">${E.Cards.COMPANIES.slice(0, cfg.numCompanies).map((c) => `<span><i style="background:${c.color}"></i>${esc(c.name)}</span>`).join('')}</div>
+          <div class="manual"><label for="maxHold">¿De cuántas empresas distintas puede tener acciones cada jugador?</label>
+            <select id="maxHold">${[0, ...Array.from({ length: cfg.numCompanies }, (_, i) => i + 1)].map((v) => `<option value="${v}" ${(cfg.maxHoldings || 0) === v ? 'selected' : ''}>${v ? v : 'Sin límite'}</option>`).join('')}</select></div>
         </div>
         <div class="panel">
           <h2>Duración</h2>
@@ -315,7 +317,7 @@
           <h2>Aspecto y ritmo</h2>
           ${seg('theme', [['light', 'Modo claro'], ['dark', 'Modo oscuro']], cfg.theme)}
           <div class="field"><label>Cartas de los bots</label></div>
-          ${seg('pace', [['fast', 'Rápido'], ['normal', 'Normal'], ['tap', 'Tocar para seguir']], cfg.pace)}
+          ${seg('pace', [['turbo', 'Súper rápido'], ['fast', 'Rápido'], ['normal', 'Normal'], ['tap', 'Tocar']], cfg.pace)}
           ${EXTRAS.filter((x) => PREFS.includes(x[0])).map(([k, t, d]) => `<div class="xrow"><div><b>${t}</b><small>${d}</small></div>${seg(k, [[1, 'Sí'], [0, 'No']], cfg[k] ? 1 : 0)}</div>`).join('')}
         </div>
         <button class="primary" id="start">Empezar partida en este móvil</button>
@@ -337,9 +339,11 @@
       const key = segEl.dataset.seg;
       const v = b.dataset.v;
       cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' || EXTRAS.some((x) => x[0] === key) ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
+      if (cfg.maxHoldings > cfg.numCompanies) cfg.maxHoldings = 0;
       storeCfg(); applyTheme(); renderSetup();
     })));
     app.querySelectorAll('[data-gm]').forEach((b) => (b.onclick = () => { cfg.gameMode = b.dataset.gm; storeCfg(); renderSetup(); }));
+    document.getElementById('maxHold').onchange = (e) => { cfg.maxHoldings = +e.target.value; storeCfg(); };
     const mi = document.getElementById('manualIn');
     mi.addEventListener('change', () => {
       const max = cfg.mode === 'rounds' ? 200 : 600;
@@ -398,7 +402,7 @@
     G = E.createGame({
       mode: C.mode, roundLimit: C.roundLimit, timeLimitMin: C.timeLimitMin,
       floorPay: C.floorPay, roundCards: C.roundCards, startCash: C.startCash, numCompanies: C.numCompanies,
-      bankruptcy: !!C.bankruptcy, rescueCash: 1000,
+      bankruptcy: !!C.bankruptcy, rescueCash: 1000, maxHoldings: +C.maxHoldings || 0,
       attacks: !!C.attacks, auctions: !!C.auctions, chains: !!C.chains, doubleFinal: !!C.doubleFinal, goals: !!C.goals,
     }, players);
     lastHuman = null;
@@ -459,7 +463,7 @@
       if (G.phase === 'trade') {
         if (p.isBot) {
           setPanel(() => `<div class="turnbox">${steps(1)}<div class="bigturn">🤖 ${esc(p.name)}</div><p class="hint">Comprando y vendiendo…</p></div>`);
-          await sleep(500);
+          await sleep(cfg.pace === 'turbo' ? 150 : 500);
           Bots.playTrades(G);
           display = G.companies.map((c) => c.price);
           setPanel(() => `<div class="turnbox">${steps(2)}<div class="bigturn">🤖 ${esc(p.name)}</div>
@@ -498,7 +502,8 @@
         const remote = !p.isBot && !isMine(p);
         const pace = p.isBot ? (PACE_MS[cfg.pace] || (G.online ? 5000 : 0)) : remote ? 8000 : 0;
         const money = moneyRows(G.lastPlay.events).rows.length > 0;
-        const pace2 = pace && money ? Math.max(pace, 9000) : pace;
+        // Con cobros o pagos se espera un poco más para leer la ventana, pero nunca más de 4 segundos
+        const pace2 = pace && money ? Math.min(4000, Math.max(pace, cfg.pace === 'turbo' ? 2000 : 4000)) : pace;
         setPanel(resultPanel(p, pace2), () => { document.getElementById('next').onclick = () => release(); });
         setTimeout(() => animateTo(G.companies.map((c) => c.price)), 200);
         const popAt = G.cardsDrawn;
@@ -915,6 +920,7 @@
     const stockValue = p.shares.reduce((sum, q, ci) => sum + q * G.companies[ci].price, 0);
     const stepOpts = [[1, '1'], [5, '5'], [10, '10'], [50, '50'], ['all', 'Todo']];
     return `<div class="turnbox">${steps(1)}
+      ${G.settings.maxHoldings ? `<p class="hint">Puedes tener acciones de <b>${G.settings.maxHoldings} ${G.settings.maxHoldings === 1 ? 'empresa' : 'empresas'}</b> como máximo (ahora tienes ${p.shares.filter((q) => q > 0).length}). Vende todas las de una para cambiar.</p>` : ''}
       ${p.goal && isMine(p) ? `<div class="goalbox">🎯 <b>Tu objetivo secreto:</b> ${esc(p.goal.text)} <small>(+20 % al final)</small></div>` : ''}
       <div class="summary">
         <div><span>Tu dinero</span><b>${fmt(p.cash)} €</b></div>
@@ -929,7 +935,7 @@
         return `
         <div class="row">
           <div class="dot" style="background:${c.color}"></div>
-          <div class="nm">${esc(c.name)}<small>${fmt(c.price)} €/acción${p.shares[ci] ? ` · valor ${fmt(p.shares[ci] * c.price)} €` : ''}</small></div>
+          <div class="nm">${esc(c.name)}<small>${fmt(c.price)} €/acción${p.shares[ci] ? ` · valor ${fmt(p.shares[ci] * c.price)} €` : ''}${E.canHold(G, p.id, ci) ? '' : ' · 🔒 límite de empresas'}</small></div>
           <div class="own"><b>${p.shares[ci]}</b><small>tienes</small></div>
           <div class="qty">
             <button class="sellb" data-s="${ci}" data-q="${sellQ}" ${sellQ ? '' : 'disabled'}>−${sellQ > 1 ? sellQ : ''}</button>
@@ -1349,7 +1355,7 @@
     const c = gameCfg();
     const dur = c.mode === 'rounds' ? `${c.roundLimit} rondas` : `${c.timeLimitMin} min`;
     const ex = EXTRAS.filter((x) => c[x[0]] && !PREFS.includes(x[0])).map((x) => x[1].split(' ')[0]).join('');
-    return `${modeName()} · ${c.numCompanies} empresas · ${dur} · suelo ${c.floorPay === 'drop' ? 'lo que baje' : fmt(c.floorPay)} · ${fmt(c.startCash)} € iniciales · ${c.bankruptcy ? 'con' : 'sin'} bancarrota${ex ? ' · extras ' + ex : ''}`;
+    return `${modeName()} · ${c.numCompanies} empresas · ${dur} · suelo ${c.floorPay === 'drop' ? 'lo que baje' : fmt(c.floorPay)} · ${fmt(c.startCash)} € iniciales · ${c.bankruptcy ? 'con' : 'sin'} bancarrota${c.maxHoldings ? ` · máx. ${c.maxHoldings} ${c.maxHoldings === 1 ? 'empresa' : 'empresas'} por jugador` : ''}${ex ? ' · extras ' + ex : ''}`;
   }
 
 
@@ -1367,7 +1373,7 @@
     G = E.createGame({
       mode: cfg.mode, roundLimit: cfg.roundLimit, timeLimitMin: cfg.timeLimitMin,
       floorPay: cfg.floorPay, roundCards: cfg.roundCards, startCash: cfg.startCash, numCompanies: cfg.numCompanies,
-      bankruptcy: !!cfg.bankruptcy, rescueCash: 1000,
+      bankruptcy: !!cfg.bankruptcy, rescueCash: 1000, maxHoldings: +cfg.maxHoldings || 0,
       attacks: !!cfg.attacks, auctions: !!cfg.auctions, chains: !!cfg.chains, doubleFinal: !!cfg.doubleFinal, goals: !!cfg.goals,
     }, players);
     G.online = ON.code;

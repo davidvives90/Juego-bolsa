@@ -192,7 +192,7 @@ const div2 = (target) => div(target, 2);
   // A las cartas fijas se les convierte un movimiento en «Elige» (alternando subidas y bajadas) y, si mueven
   // 4 o más empresas, dos movimientos (uno que sube y otro que baja). Se dejan fijas unas pocas para variar.
   const KEEP_FIXED = new Set(['Escalera', 'Escalera inversa', 'Rotación de sectores', 'Rotación inversa', 'Día tranquilo', 'Vaivén']);
-  const fmtN = (n) => Math.abs(n).toLocaleString('es-ES');
+  const fmtN = (n) => String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   function choiceLabel(e, first) {
     const which = first ? 'la acción' : 'otra acción';
     if (e.op === 'add') return `Elige ${which} que ${e.value > 0 ? 'sube' : 'baja'} ${fmtN(e.value)}`;

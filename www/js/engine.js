@@ -22,6 +22,7 @@
     maxBuyPerTurn: 0,       // máximo de acciones que se pueden comprar por turno (0 = sin límite)
     cardLimit: 25,
     timeLimitMin: 60,
+    maxHoldings: 0,         // de cuántas empresas distintas puede tener acciones cada jugador (0 = sin límite)
     attacks: false,         // cartas de ataque entre jugadores
     auctions: false,        // subasta de un paquete de acciones cada 2 rondas (la lleva la interfaz)
     chains: false,          // eventos en cadena: burbujas y rumores
@@ -148,7 +149,8 @@
   }
 
   // --- Utilidades ---
-  const fmt = (n) => Math.round(n).toLocaleString('es-ES');
+  // Importes con punto de millares siempre (1.000, 4.800, 1.250.000), sin depender del idioma del móvil.
+  const fmt = (n) => { const v = Math.round(n); return (v < 0 ? '-' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
   const cellOf = (price) => Math.round(price / STEP); // 1..25
   function wealth(state, p) {
     return p.cash + p.shares.reduce((sum, q, ci) => sum + q * state.companies[ci].price, 0);
@@ -165,7 +167,15 @@
     const lim = state.settings.maxBuyPerTurn;
     return lim ? Math.max(0, lim - (state.boughtThisTurn || 0)) : Infinity;
   }
+  // Límite de empresas distintas: solo se puede comprar una empresa nueva si no se ha llegado al máximo.
+  const holdingsCount = (p) => p.shares.filter((q) => q > 0).length;
+  function canHold(state, pid, ci) {
+    const lim = state.settings.maxHoldings;
+    const p = state.players[pid];
+    return !lim || p.shares[ci] > 0 || holdingsCount(p) < lim;
+  }
   function maxBuy(state, pid, ci) {
+    if (!canHold(state, pid, ci)) return 0;
     return Math.min(Math.floor(state.players[pid].cash / state.companies[ci].price), buyAllowance(state));
   }
   function buy(state, pid, ci, qty) {
@@ -175,6 +185,7 @@
     const p = state.players[pid];
     const cost = qty * state.companies[ci].price;
     if (cost > p.cash) throw new Error('No tienes suficiente dinero');
+    if (!canHold(state, pid, ci)) throw new Error(`Solo puedes tener acciones de ${state.settings.maxHoldings} ${state.settings.maxHoldings === 1 ? 'empresa' : 'empresas'} a la vez`);
     if (qty > buyAllowance(state)) throw new Error(`Solo puedes comprar ${state.settings.maxBuyPerTurn} acciones por turno`);
     p.cash -= cost;
     state.boughtThisTurn = (state.boughtThisTurn || 0) + qty;
@@ -797,7 +808,7 @@
 
   const api = {
     MIN_PRICE, MAX_PRICE, STEP, CELLS, DEFAULT_SETTINGS,
-    createGame, peekTurnCards, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
+    createGame, peekTurnCards, canHold, buy, sell, fixedTargets, summarizeMoves, maxBuy, buyAllowance, startTurn, playCard, pendingCard, endTurn, wealth, ranking, cellOf,
     applyEffects, describe, resolveFloor, resolveAllFloor, autoFloorChoice, canPayFloor, openAuction, placeBid, closeAuction, goalDone, isFinalRound, currentCard, eligibleTurnCards, concretize, randomMap, isTimeUp, fmt, nextRandom, Cards,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

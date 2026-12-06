@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.14.0
+
+- Todos los importes de 1.000 en adelante llevan **punto de millares** (1.000, 25.000, 1.250.000).
+- Nueva opción en «Empresas en el tablero»: **¿de cuántas empresas distintas puede tener acciones cada jugador?** Sin límite, o de 1 hasta el número de empresas. En la compra se avisa del límite y las empresas bloqueadas salen con 🔒. Los bots también lo respetan.
+- Nuevo ritmo **«Súper rápido»** para los turnos de los bots.
+- Cuando se cobran dividendos o hay pagos, la ventana espera **como mucho 4 segundos** (antes 9).
+
 ## 0.13.1
 
 - Suelo: al pagar, cada jugador **elige qué acciones vende** (con − / + / Todas por empresa). La ventana dice cuánto saca con lo que vende y cuánto le falta o le sobra, y no deja pagar hasta cubrir la deuda. También funciona online.

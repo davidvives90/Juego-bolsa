@@ -53,7 +53,7 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; }
 .panel h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
 .prow { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
 .prow input { flex: 1; min-width: 0; background: var(--felt); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 16px; }
-.prow select, .field select { background: var(--felt); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 6px; font-size: 15px; }
+.prow select, .field select, #maxHold { background: var(--felt); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 6px; font-size: 15px; }
 .icon-btn { background: transparent; color: var(--muted); width: 36px; height: 40px; font-size: 20px; }
 .ghost { background: transparent; color: var(--gold-text); border: 1px dashed var(--line); padding: 10px; width: 100%; }
 .seg { display: flex; background: var(--felt); border-radius: 10px; padding: 3px; gap: 3px; margin-bottom: 10px; }
@@ -455,3 +455,5 @@ button.quick { margin: 0 0 14px; }
 .floorask { max-height: 88vh; overflow-y: auto; }
 .sheet .card.noanim { animation: none; }
 .floorask .fsticky { position: sticky; bottom: -18px; background: var(--paper, #fdf8ec); padding: 6px 0 4px; margin: 0 -2px; box-shadow: 0 -8px 12px -8px rgba(0,0,0,.2); }
+/* v0.14: límite de empresas */
+#maxHold { min-width: 120px; font-weight: 600; }

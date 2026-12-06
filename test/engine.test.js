@@ -387,3 +387,21 @@ test('suelo: el jugador elige qué acciones vende para pagar', () => {
   assert.equal(s.players[0].shares[2], 0);
   assert.equal(s.players[0].cash, 0);
 });
+
+test('límite de empresas distintas por jugador', () => {
+  const s = E.createGame({ maxHoldings: 2, drawStarter: false }, [{ name: 'A' }, { name: 'B' }], 1, 0);
+  E.buy(s, 0, 0, 1); E.buy(s, 0, 1, 1);
+  assert.equal(E.maxBuy(s, 0, 2), 0);
+  assert.throws(() => E.buy(s, 0, 2, 1));
+  E.buy(s, 0, 1, 1); // más de una que ya tiene: sí
+  E.sell(s, 0, 0, 1);
+  E.buy(s, 0, 2, 1); // al vender una, queda hueco
+  assert.equal(s.players[0].shares.filter((q) => q > 0).length, 2);
+  // bots respetan el límite durante una partida entera
+  const g = E.createGame({ maxHoldings: 1, roundLimit: 5 }, [{ name: 'X', isBot: true }, { name: 'Y', isBot: true, level: 'dificil' }], 3, 0);
+  while (g.phase !== 'ended') {
+    if (g.phase === 'trade') { Bots.playTrades(g); for (const p of g.players) assert.ok(p.shares.filter((q) => q > 0).length <= 1); E.startTurn(g); }
+    if (g.phase === 'card') E.playCard(g, E.pendingCard(g).choices ? Bots.choosePicks(g, g.current) : null);
+    if (g.phase === 'played') E.endTurn(g, 0);
+  }
+});
