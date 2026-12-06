@@ -460,11 +460,6 @@ button.quick { margin: 0 0 14px; }
 /* v0.15: sectores, préstamos, horizontal, reto diario, gráfica de fortuna */
 .board .sec { font-size: 10px; font-weight: 700; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   border-bottom: 2px solid var(--line); padding-bottom: 1px; }
-.board.xdense { gap: 1px; padding: 0 4px; }
-.board.xdense .head { font-size: 7.5px; padding: 2px 0; border-radius: 3px; letter-spacing: -.2px; overflow: hidden; }
-.board.xdense .head small { font-size: 7.5px; }
-.board.xdense .track { border-radius: 3px; }
-.board.xdense .marker { width: 86%; }
 .matrix td.money em.debt { font-style: normal; font-size: 10px; color: var(--down, #c0392b); }
 .loanbox { background: var(--felt-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin: 6px 0 8px; font-size: 13px; }
 .loanbox .lt { margin-bottom: 6px; }
@@ -479,22 +474,6 @@ button.quick { margin: 0 0 14px; }
 .dailybox { background: var(--felt-2); border-radius: 12px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
 .chart .ax { font-size: 9px; fill: var(--muted); }
 .matrix { overflow-x: auto; }
-.game.big .matrix table { min-width: calc(var(--n) * 22px + 150px); }
-/* Horizontal: tablero a la izquierda, tabla y panel a la derecha */
-.game.land { display: grid; max-width: none; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 8px; height: 100vh; height: 100dvh; }
-.game.land .topbar { grid-column: 1 / -1; grid-row: 1; padding-top: 4px; padding-bottom: 2px; }
-.game.land .board { grid-column: 1; grid-row: 2 / 5; align-self: start; padding-left: max(8px, env(safe-area-inset-left)); }
-.game.land .banner { grid-column: 2; grid-row: 2; }
-.game.land .matrix { grid-column: 2; grid-row: 3; max-height: 40vh; overflow: auto; padding-right: max(8px, env(safe-area-inset-right)); }
-.game.land .panel-area { grid-column: 2; grid-row: 4; min-height: 0; padding-right: max(8px, env(safe-area-inset-right)); }
-.game.land:not(.big) .board .head { font-size: 11px; }
-.matrix.compact table { font-size: 12px; }
-.matrix.compact td small { color: var(--muted); font-size: 10px; }
-.matrix.compact td.pn { max-width: 110px; }
-.game.big .matrix.compact table { min-width: 0; }
-.board.xdense .head small { font-size: 6.5px; letter-spacing: -.3px; }
-.game.land .matrix { max-height: 34vh; }
 /* v0.16: partida guiada, reacciones, liga */
 .topbar .tbr { display: flex; gap: 4px; min-width: 24px; justify-content: flex-end; }
 .primary.tutbtn { background: #2e9e3e; color: #fff; margin-bottom: 10px; }

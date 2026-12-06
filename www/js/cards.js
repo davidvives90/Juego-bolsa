@@ -233,7 +233,6 @@ const div2 = (target) => div(target, 2);
   ];
 
   // Empresas reales del IBEX 35, cada una con un color claramente distinto.
-  // Las 10 primeras son las de siempre (modo Clásico y Broker); el modo Avanzado llega hasta 25.
   const COMPANIES = [
     { name: 'Santander', short: 'SAN', color: '#e30613', text: '#ffffff', sector: 'banca' },
     { name: 'Iberdrola', short: 'IBE', color: '#2e9e3e', text: '#ffffff', sector: 'energia' },
@@ -245,21 +244,6 @@ const div2 = (target) => div(target, 2);
     { name: 'Ferrovial', short: 'FER', color: '#00a6a6', text: '#ffffff', sector: 'obras' },
     { name: 'Aena', short: 'AENA', color: '#e83e8c', text: '#ffffff', sector: 'viajes' },
     { name: 'Endesa', short: 'ELE', color: '#8b5a2b', text: '#ffffff', sector: 'energia' },
-    { name: 'IAG', short: 'IAG', color: '#c1121f', text: '#ffffff', sector: 'viajes' },
-    { name: 'Cellnex', short: 'CLNX', color: '#1d3557', text: '#ffffff', sector: 'tecno' },
-    { name: 'ACS', short: 'ACS', color: '#6c757d', text: '#ffffff', sector: 'obras' },
-    { name: 'Naturgy', short: 'NTGY', color: '#f4a261', text: '#1a1a1a', sector: 'energia' },
-    { name: 'Grifols', short: 'GRF', color: '#4cc9f0', text: '#1a1a1a', sector: 'consumo' },
-    { name: 'Sabadell', short: 'SAB', color: '#3a86ff', text: '#ffffff', sector: 'banca' },
-    { name: 'Amadeus', short: 'AMS', color: '#9d4edd', text: '#ffffff', sector: 'tecno' },
-    { name: 'Meliá', short: 'MEL', color: '#d4a373', text: '#1a1a1a', sector: 'viajes' },
-    { name: 'Acciona', short: 'ANA', color: '#b5179e', text: '#ffffff', sector: 'obras' },
-    { name: 'Mapfre', short: 'MAP', color: '#9b2226', text: '#ffffff', sector: 'banca' },
-    { name: 'Redeia', short: 'RED', color: '#80b918', text: '#1a1a1a', sector: 'energia' },
-    { name: 'Indra', short: 'IDR', color: '#14213d', text: '#ffffff', sector: 'tecno' },
-    { name: 'Rovi', short: 'ROVI', color: '#06d6a0', text: '#1a1a1a', sector: 'consumo' },
-    { name: 'ArcelorMittal', short: 'MTS', color: '#495057', text: '#ffffff', sector: 'obras' },
-    { name: 'Bankinter', short: 'BKT', color: '#ff9f1c', text: '#1a1a1a', sector: 'banca' },
   ];
 
   // Noticias de sector (extra «Sectores»): mueven a todas las empresas de un sector y, a veces,

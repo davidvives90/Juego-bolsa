@@ -283,7 +283,7 @@
     mode: 'rounds', roundLimit: 10, timeLimitMin: 30, floorPay: 200, roundCards: true, startCash: 3000,
     theme: 'light', pace: 'normal', numCompanies: 6, bankruptcy: false,
     attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, fx: true, achievements: true,
-    gameMode: 'classic', maxHoldings: 0, sectors: true, loans: true, orient: 'auto',
+    gameMode: 'classic', maxHoldings: 0, sectors: true, loans: true,
   });
   let cfg = (() => { try { return Object.assign(defaultCfg(), JSON.parse(localStorage.getItem(CFG_KEY))); } catch (e) { return defaultCfg(); } })();
   if (cfg.mode === 'cards') cfg.mode = 'rounds';
@@ -305,7 +305,7 @@
       rules: { ...BASE_RULES, attacks: false, auctions: false, chains: false, doubleFinal: false, goals: false, sectors: false, loans: false } },
     { id: 'broker', ico: '💼', name: 'Broker', desc: 'El clásico con todo: ataques entre jugadores, subastas, burbujas y rumores, objetivos secretos y ronda final doble.',
       rules: { ...BASE_RULES, attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, sectors: false, loans: false } },
-    { id: 'advanced', ico: '🏦', name: 'Avanzado', desc: 'Hasta 25 empresas agrupadas por sectores, noticias que mueven sectores enteros y en cadena, y préstamos del banco. Con muchas empresas se juega en horizontal.',
+    { id: 'advanced', ico: '🏦', name: 'Avanzado', desc: 'El Broker más sectores (banca, energía…) con noticias que mueven sectores enteros y en cadena, y préstamos del banco.',
       rules: { ...BASE_RULES, attacks: true, auctions: true, chains: true, doubleFinal: true, goals: true, sectors: true, loans: true } },
     { id: 'custom', ico: '⚙️', name: 'Personalizado', desc: 'Tú eliges cada regla (suelo, bancarrota, dinero inicial…) y cada extra.', rules: null },
   ];
@@ -313,11 +313,9 @@
   const gameCfg = (base = cfg) => {
     const m = GAME_MODES.find((x) => x.id === base.gameMode) || GAME_MODES[0];
     const out = m.rules ? Object.assign({}, base, m.rules) : Object.assign({}, base);
-    // Más de 10 empresas solo en Avanzado y Personalizado
-    if (!bigBoard(out)) out.numCompanies = Math.min(10, out.numCompanies);
+    out.numCompanies = Math.min(10, out.numCompanies);
     return out;
   };
-  const bigBoard = (c) => c.gameMode === 'advanced' || c.gameMode === 'custom';
   const modeName = () => (GAME_MODES.find((x) => x.id === cfg.gameMode) || GAME_MODES[0]).name;
   const EXTRAS = [
     ['attacks', '⚔️ Ataques entre jugadores', 'Cartas para mandar a Hacienda a otro, demandarle o lanzarle una OPA hostil.'],
@@ -435,24 +433,8 @@
     G.dailySaved = true;
   }
 
-  // ======================= ORIENTACIÓN =======================
-  let orientNow = null;
-  function setOrient(want) { // 'portrait' | 'landscape' | 'auto'
-    if (orientNow === want) return;
-    orientNow = want;
-    const so = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
-    if (!so) return;
-    try { (want === 'auto' ? so.unlock() : so.lock({ orientation: want })).catch(() => {}); } catch (e) { /* sin plugin */ }
-  }
-  const gameOrient = () => {
-    const pref = cfg.orient || 'auto';
-    if (pref !== 'auto') return pref;
-    return G && G.companies.length > 10 ? 'landscape' : 'auto';
-  };
-
   function renderSetup() {
     stopTimer();
-    setOrient(cfg.orient === 'landscape' ? 'auto' : cfg.orient || 'auto');
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { saved = null; }
     const canResume = saved && saved.phase !== 'ended' && saved.version === 4;
@@ -493,8 +475,6 @@
         <div class="panel">
           <h2>Empresas en el tablero</h2>
           ${seg('numCompanies', [[4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']], gcNow.numCompanies)}
-          ${bigBoard(cfg) ? `${seg('numCompanies', [[12, '12'], [15, '15'], [20, '20'], [25, '25']], gcNow.numCompanies)}
-            <div class="rules">Con más de 10 empresas la partida se juega con el móvil en horizontal.</div>` : ''}
           <div class="legend">${E.Cards.COMPANIES.slice(0, gcNow.numCompanies).map((c) => `<span><i style="background:${c.color}"></i>${esc(c.name)}</span>`).join('')}</div>
           <div class="manual"><label for="maxHold">¿De cuántas empresas distintas puede tener acciones cada jugador?</label>
             <select id="maxHold">${[0, ...Array.from({ length: gcNow.numCompanies }, (_, i) => i + 1)].map((v) => `<option value="${v}" ${(cfg.maxHoldings || 0) === v ? 'selected' : ''}>${v ? v : 'Sin límite'}</option>`).join('')}</select></div>
@@ -531,9 +511,7 @@
           ${seg('theme', [['light', 'Modo claro'], ['dark', 'Modo oscuro']], cfg.theme)}
           <div class="field"><label>Cartas de los bots</label></div>
           ${seg('pace', [['turbo', 'Súper rápido'], ['fast', 'Rápido'], ['normal', 'Normal'], ['tap', 'Tocar']], cfg.pace)}
-          <div class="field"><label>Pantalla durante la partida</label></div>
-          ${seg('orient', [['auto', 'Automática'], ['portrait', 'Vertical'], ['landscape', 'Horizontal']], cfg.orient || 'auto')}
-          <div class="rules">Automática: vertical hasta 10 empresas y horizontal con más.</div>
+
           ${EXTRAS.filter((x) => PREFS.includes(x[0])).map(([k, t, d]) => `<div class="xrow"><div><b>${t}</b><small>${d}</small></div>${seg(k, [[1, 'Sí'], [0, 'No']], cfg[k] ? 1 : 0)}</div>`).join('')}
         </div>
         <button class="primary" id="start">Empezar partida en este móvil</button>
@@ -555,7 +533,7 @@
     app.querySelectorAll('[data-seg]').forEach((segEl) => segEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       const key = segEl.dataset.seg;
       const v = b.dataset.v;
-      cfg[key] = ['mode', 'theme', 'pace', 'orient'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' || EXTRAS.some((x) => x[0] === key) ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
+      cfg[key] = ['mode', 'theme', 'pace'].includes(key) ? v : key === 'roundCards' || key === 'bankruptcy' || EXTRAS.some((x) => x[0] === key) ? v === '1' : key === 'floorPay' && v === 'drop' ? 'drop' : +v;
       if (cfg.maxHoldings > cfg.numCompanies) cfg.maxHoldings = 0;
       storeCfg(); applyTheme(); renderSetup();
     })));
@@ -597,7 +575,7 @@
   function showHowTo() {
     openSheet(`<div class="card"><div class="kind">Reglas</div><h3>Cómo se juega</h3>
       <ul>
-        <li>Hay de 4 a 10 empresas (hasta 25 en el modo Avanzado). Cada acción vale entre <b>100</b> y <b>2.500</b> y todas empiezan en 1.000.</li>
+        <li>Hay de 4 a 10 empresas. Cada acción vale entre <b>100</b> y <b>2.500</b> y todas empiezan en 1.000.</li>
         <li><b>1. Comprar / vender:</b> al precio del tablero, viendo las acciones y el dinero de todos en la tabla.</li>
         <li><b>2. Girar carta:</b> la carta mueve las acciones. Si no hay que elegir nada, se aplica sola.</li>
         <li><b>3. Elegir:</b> si la carta tiene un <b>Elige ⬇</b>, decides qué acción sube o baja (no puede ser una que ya nombra la carta).</li>
@@ -605,7 +583,7 @@
         <li>Cuando todos han jugado, sale la <b>carta de mercado</b> (dividendos, lunes negro, Hacienda…), si está activada, y un resumen de la ronda.</li>
         <li><b>Suelo:</b> si una acción tiene que bajar de 100, se queda en 100 y cada dueño elige: <b>pagar</b> por acción lo que se haya elegido (200 recomendado, 500, 1.000 o lo que baje) y quedarse las acciones, o <b>entregar</b> sus acciones de esa empresa sin pagar nada. Nunca las dos cosas. Si paga y no le llega el efectivo, se venden otras acciones suyas, las más baratas primero.</li>
         <li><b>Techo:</b> lo que una acción suba por encima de 2.500 lo cobras por cada acción que tengas.</li>
-        <li><b>Modo Avanzado:</b> hasta 25 empresas agrupadas por sectores. Las <b>noticias de sector</b> mueven un sector entero al final de la ronda, y a veces avisan de otro efecto <b>en cadena</b> para la ronda siguiente. El <b>banco</b> te presta dinero en tu turno (como mucho lo que vale tu fortuna) y cobra un 10 % de interés cada ronda.</li>
+        <li><b>Modo Avanzado:</b> las empresas se agrupan por sectores. Las <b>noticias de sector</b> mueven un sector entero al final de la ronda, y a veces avisan de otro efecto <b>en cadena</b> para la ronda siguiente. El <b>banco</b> te presta dinero en tu turno (como mucho lo que vale tu fortuna) y cobra un 10 % de interés cada ronda.</li>
         <li>Gana quien tenga más dinero sumando el valor de sus acciones (y restando lo que debas al banco).</li>
       </ul><button class="primary" id="ok">Entendido</button></div>`, { center: true });
     document.getElementById('ok').onclick = closeSheet;
@@ -899,9 +877,7 @@
       ? `<span id="clock">${clockText()}</span>`
       : `Ronda ${Math.min(G.round, G.settings.roundLimit)}/${G.settings.roundLimit}`;
     const axis = [2500, 2000, 1500, 1000, 500, 100].map((v) => `<span style="bottom:${((v / 100 - 1) / 25) * 100 + 2}%">${v >= 1000 ? v / 1000 + 'k' : v}</span>`).join('');
-    setOrient(gameOrient());
-    const land = window.innerWidth > window.innerHeight && window.innerWidth >= 560;
-    const trackH = land ? Math.max(140, window.innerHeight - 118) : Math.max(180, Math.min(300, Math.round(window.innerHeight * 0.24)));
+    const trackH = Math.max(180, Math.min(300, Math.round(window.innerHeight * 0.24)));
     // Fila de sectores encima del tablero (si están agrupados)
     let secRow = '';
     if (G.settings.sectors) {
@@ -917,13 +893,13 @@
     const keepWin = renderGame.lastKey === viewKey ? window.scrollY : 0;
     renderGame.lastKey = viewKey;
     app.innerHTML = `
-      <div class="game ${land ? 'land' : ''} ${n > 10 ? 'big' : ''}" style="--track-h:${trackH}px;--n:${n}">
+      <div class="game" style="--track-h:${trackH}px;--n:${n}">
         <div class="topbar">
           <button id="menu" aria-label="Menú">☰</button>
           <div class="who">${progress} · ${p.isBot ? '🤖' : '🙂'} ${esc(p.name)}</div>
           <div class="tbr">${G.online && ON ? '<button id="emo" class="peekbtn" aria-label="Reacciones">😀</button>' : ''}${peekLeft().length ? `<button id="peek" class="peekbtn" aria-label="Próximas cartas">👁 ${peekLeft().length}</button>` : ''}</div>
         </div>
-        <div class="board ${n > 7 ? 'dense' : ''} ${n > 12 ? 'xdense' : ''}">
+        <div class="board ${n > 7 ? 'dense' : ''}">
           ${secRow}
           <div></div>
           ${G.companies.map((c, i) => `<div class="head" style="background:${c.color};color:${c.text || '#111'}">${c.short}<small id="pr${i}">${fmt(display[i])}</small></div>`).join('')}
@@ -969,20 +945,6 @@
 
   // Tabla con las acciones y el dinero de todos los jugadores.
   function matrixHtml() {
-    // Con muchas empresas en horizontal: tabla corta (valor de acciones, dinero y total); tocar un jugador muestra su cartera.
-    if (G.companies.length > 10 && window.innerWidth > window.innerHeight) {
-      return `<div class="matrix compact"><table>
-        <thead><tr><th class="pn"></th><th>Acciones</th><th>Dinero</th><th>Total</th></tr></thead>
-        <tbody>${G.players.map((pl) => {
-          const sv = pl.shares.reduce((a, q, ci) => a + q * G.companies[ci].price, 0);
-          const nh = pl.shares.filter((q) => q > 0).length;
-          return `<tr data-pl="${pl.id}" class="${pl.id === G.current ? 'turn' : ''}">
-          <td class="pn">${pl.isBot ? '🤖' : '🙂'} ${esc(pl.name)}</td>
-          <td>${fmt(sv)}<small>${nh ? ` · ${nh} emp.` : ''}</small></td>
-          <td><b>${fmt(pl.cash)}</b>${pl.debt ? `<br><em class="debt">debe ${fmt(pl.debt)}</em>` : ''}</td>
-          <td class="money"><b>${fmt(E.wealth(G, pl))}</b></td></tr>`; }).join('')}</tbody></table>
-        <div class="cbhint">Toca un jugador para ver sus acciones</div></div>`;
-    }
     return `<div class="matrix ${G.companies.length > 7 ? 'dense' : ''}">
       <table>
         <thead><tr><th class="pn"></th>${G.companies.map((c) => `<th><span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span></th>`).join('')}<th class="money">Dinero<br>Total</th></tr></thead>
@@ -1436,7 +1398,6 @@
     stopTimer();
     recordGame();
     recordDaily();
-    setOrient('auto');
     const rk = E.ranking(G);
     const goalsHtml = G.goalResults ? `<h2 class="fh">🎯 Objetivos secretos</h2><div class="goals">${G.goalResults.map((g) =>
       `<div class="${g.done ? 'ok' : ''}"><b>${esc(G.players[g.pid].name)}</b><span>${esc(g.text)}</span><em>${g.done ? `✅ +${fmt(g.bonus)} €` : '❌'}</em></div>`).join('')}</div>` : '';

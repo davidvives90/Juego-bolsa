@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.17.0
+
+- Se quitan las partidas de más de 10 empresas y la pantalla horizontal. Todo se juega en vertical, con 4 a 10 empresas.
+- El modo **Avanzado** se queda: Broker + sectores con noticias en cadena + préstamos del banco.
+- Todo lo demás sigue igual (reto del día, liga, partida guiada, emojis online, gráfica de fortuna).
+
 ## 0.16.0
 
 - **Primera partida guiada** (🎓): una partida corta contra un bot fácil con 9 consejos paso a paso que señalan cada parte de la pantalla. Sale al principio si aún no has jugado y luego en «Partida guiada».

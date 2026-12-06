@@ -414,10 +414,10 @@ const playAll = (g) => {
   }
 };
 
-test('hasta 25 empresas agrupadas por sector, con noticias de sector', () => {
-  const g = E.createGame({ numCompanies: 25, sectors: true, roundLimit: 12, chains: true, attacks: true }, [{ name: 'X', isBot: true }, { name: 'Y', isBot: true, level: 'dificil' }, { name: 'Z', isBot: true }], 7, 0);
-  assert.equal(g.companies.length, 25);
-  assert.equal(new Set(g.companies.map((c) => c.short)).size, 25);
+test('10 empresas agrupadas por sector, con noticias de sector', () => {
+  const g = E.createGame({ numCompanies: 10, sectors: true, roundLimit: 12, chains: true, attacks: true }, [{ name: 'X', isBot: true }, { name: 'Y', isBot: true, level: 'dificil' }, { name: 'Z', isBot: true }], 7, 0);
+  assert.equal(g.companies.length, 10);
+  assert.equal(new Set(g.companies.map((c) => c.short)).size, 10);
   // agrupadas: cada sector aparece en un bloque seguido
   const secs = g.companies.map((c) => c.sector);
   const blocks = secs.filter((x, i) => i === 0 || secs[i - 1] !== x);
