@@ -156,9 +156,25 @@
     state.chains = [];
     state.sectorChain = [];
     state.floorPending = [];
+    state.stats = {};
     state.wealthHistory = [state.roundStartWealth.slice()];
     if (s.goals) state.players.forEach((p) => { p.goal = makeGoal(state); });
     return state;
+  }
+
+  // --- Estadísticas de la partida (para el resumen final) ---
+  // kind: 'div' dividendos cobrados, 'ceil' cobros por techo, 'floor' pagos por suelo, 'tax' Hacienda, 'interest' intereses, 'sue' demandas perdidas.
+  function stat(state, kind, pid, ci, amount) {
+    if (!amount) return;
+    const st = state.stats || (state.stats = {});
+    const k = st[kind] || (st[kind] = { total: 0, byPl: {}, byCo: {}, byPlCo: {} });
+    k.total += amount;
+    k.byPl[pid] = (k.byPl[pid] || 0) + amount;
+    if (ci !== null && ci !== undefined) {
+      k.byCo[ci] = (k.byCo[ci] || 0) + amount;
+      const pc = k.byPlCo[pid] || (k.byPlCo[pid] = {});
+      pc[ci] = (pc[ci] || 0) + amount;
+    }
   }
 
   // --- Utilidades ---
@@ -205,6 +221,7 @@
       p.cash -= paid;
       p.debt += amount - paid;
       events.push({ type: 'interest', pid: p.id, amount, paid });
+      stat(state, 'interest', p.id, null, amount);
       log(state, `${p.name} paga ${fmt(amount)} de intereses` + (amount > paid ? ` (${fmt(amount - paid)} se suman a su deuda)` : ''));
     }
   }
@@ -422,6 +439,7 @@
         }
       }
       if (p.track) p.track.floorPaid += 1;
+      stat(state, 'floor', p.id, item.ci, item.debt);
       events.push({ type: 'penalty', pid: p.id, ci: item.ci, perShare: item.perShare, owed: item.debt, amount: item.debt, sold, forgiven: 0, kept: q });
       log(state, `${p.name} paga ${fmt(item.debt)} por sus ${q} ${c.short} bajo 100 y se las queda` +
         (sold.length ? ` (vende ${sold.map((x) => `${x.qty} ${state.companies[x.ci].short}`).join(', ')})` : ''));
@@ -457,6 +475,7 @@
           p.cash += amount;
           if (p.track) p.track.maxPayout = Math.max(p.track.maxPayout, amount);
           events.push({ type: 'payout', pid: p.id, ci, perShare: excess, amount });
+          stat(state, 'ceil', p.id, ci, amount);
           log(state, `${p.name} cobra ${fmt(amount)} por el exceso de ${c.short} sobre 2.500`);
         }
       }
@@ -485,11 +504,13 @@
       const amount = roundDown((v.cash * e.value) / 100);
       v.cash -= amount;
       events.push({ type: 'tax', pid: v.id, amount, audit: true });
+      stat(state, 'tax', v.id, null, amount);
       log(state, `${att.name} manda a Hacienda a ${v.name}: paga ${fmt(amount)}`);
     } else if (e.op === 'sue') {
       const amount = roundDown((v.cash * e.value) / 100);
       v.cash -= amount; att.cash += amount;
       events.push({ type: 'sue', pid: v.id, amount: -amount, by: att.id });
+      stat(state, 'sue', v.id, null, amount);
       events.push({ type: 'sue', pid: att.id, amount, from: v.id });
       log(state, `${att.name} gana la demanda a ${v.name}: cobra ${fmt(amount)}`);
     } else if (e.op === 'raid') {
@@ -518,6 +539,7 @@
           const amount = Math.floor((p.cash * e.value) / 100 / STEP) * STEP; // siempre múltiplo de 100
           p.cash -= amount;
           events.push({ type: 'tax', pid: p.id, amount });
+          stat(state, 'tax', p.id, null, amount);
         }
         continue;
       }
@@ -555,6 +577,7 @@
                 const amount = perShare * p.shares[ci];
                 p.cash += amount;
                 events.push({ type: 'dividend', pid: p.id, ci, perShare, amount });
+                stat(state, 'div', p.id, ci, amount);
               }
             }
             break;

@@ -500,3 +500,14 @@ button.quick { margin: 0 0 14px; }
 .cloudbox { background: var(--felt-2); border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; font-size: 14px; }
 .cloudbox small { display: block; color: var(--muted); margin: 4px 0 6px; }
 .cloudbox button { margin: 6px 0 0; }
+/* v0.18: cantidades grandes y resumen estadístico */
+.stepbar .seg.steps7 button { padding: 6px 0; font-size: 12px; min-width: 0; }
+.statsum { background: var(--felt-2); border-radius: 14px; padding: 6px 12px 10px; }
+.statsum .sth { font-size: 14px; margin: 12px 0 6px; }
+.stlist > div { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.stlist > div:last-child { border-bottom: 0; }
+.stlist.pl > div { grid-template-columns: 1fr auto; }
+.stlist.pl small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+.stlist .sbar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.stlist .sbar i { display: block; height: 100%; background: #2e9e3e; border-radius: 4px; }
+.stlist b.down { color: #c0392b; }

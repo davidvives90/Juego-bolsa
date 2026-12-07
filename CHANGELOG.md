@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.18.0
+
+- **Comprar y vender en grande**: cantidades 1, 10, 100, 1k (1.000), 10k (10.000), 100k (100.000) y Todo.
+- **Números abreviados** donde no caben: en la tabla de jugadores las acciones salen como 2,62k (2.620) o 1,82M (1.820.000), con 2 decimales como mucho. El dinero de la tabla y de las ventanas de cobros también se abrevia a partir de 100.000 (275,5k). Los recuadros de tu dinero siguen mostrando la cifra exacta.
+- **Resumen de la partida** al final: acciones que más dividendos han repartido, quién más dividendos ha cobrado (total y por acción), cobros por pasar de 2.500 y quién más ha pagado (suelo, Hacienda, intereses y demandas).
+
 ## 0.17.0
 
 - Se quitan las partidas de más de 10 empresas y la pantalla horizontal. Todo se juega en vertical, con 4 a 10 empresas.

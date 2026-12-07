@@ -21,6 +21,13 @@
   let lastHuman = null;
 
   const fmt = E.fmt;
+  // Abreviado para tablas: 2.620 -> 2,62k · 1.821.318 -> 1,82M (como mucho 2 decimales). Por debajo de 10.000 se ve entero.
+  const fmtK = (n, min = 10000) => {
+    const v = Math.round(n || 0), a = Math.abs(v);
+    if (a < min) return fmt(v);
+    const [d, u] = a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : [1e3, 'k'];
+    return (v < 0 ? '-' : '') + String(Math.round((a / d) * 100) / 100).replace('.', ',') + u;
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const save = () => {
@@ -950,8 +957,8 @@
         <thead><tr><th class="pn"></th>${G.companies.map((c) => `<th><span class="tk" style="background:${c.color};color:${c.text}">${c.short}</span></th>`).join('')}<th class="money">Dinero<br>Total</th></tr></thead>
         <tbody>${G.players.map((pl) => `<tr data-pl="${pl.id}" class="${pl.id === G.current ? 'turn' : ''}">
           <td class="pn">${pl.isBot ? '🤖' : '🙂'} ${esc(pl.name)}</td>
-          ${pl.shares.map((q) => `<td class="${q ? 'has' : 'zero'}">${q || '·'}</td>`).join('')}
-          <td class="money"><b>${fmt(pl.cash)}</b><br><span>${fmt(E.wealth(G, pl))}</span>${pl.debt ? `<br><em class="debt">debe ${fmt(pl.debt)}</em>` : ''}</td></tr>`).join('')}</tbody>
+          ${pl.shares.map((q) => `<td class="${q ? 'has' : 'zero'}">${q ? fmtK(q, 1000) : '·'}</td>`).join('')}
+          <td class="money"><b>${fmtK(pl.cash, 100000)}</b><br><span>${fmtK(E.wealth(G, pl), 100000)}</span>${pl.debt ? `<br><em class="debt">debe ${fmtK(pl.debt, 100000)}</em>` : ''}</td></tr>`).join('')}</tbody>
       </table>
     </div>`;
   }
@@ -1124,7 +1131,7 @@
       </div>
       ${pl.debt ? `<div class="hold"><i style="background:#e0565b"></i><span>🏦 Deuda con el banco</span><span></span><span class="down">−${fmt(pl.debt)} €</span></div>` : ''}
       ${held.length ? held.map((x) => `<div class="hold"><i style="background:${x.c.color}"></i><span>${esc(x.c.name)}</span>
-        <span><b>${x.q}</b> × ${fmt(x.c.price)}</span><span>${fmt(x.q * x.c.price)} €</span></div>`).join('')
+        <span><b>${fmt(x.q)}</b> × ${fmt(x.c.price)}</span><span>${fmt(x.q * x.c.price)} €</span></div>`).join('')
         : '<div class="hold empty">Sin acciones</div>'}`;
   }
 
@@ -1136,7 +1143,7 @@
 
   function tradePanel(p) {
     const stockValue = p.shares.reduce((sum, q, ci) => sum + q * G.companies[ci].price, 0);
-    const stepOpts = [[1, '1'], [5, '5'], [10, '10'], [50, '50'], ['all', 'Todo']];
+    const stepOpts = [[1, '1'], [10, '10'], [100, '100'], [1000, '1k'], [10000, '10k'], [100000, '100k'], ['all', 'Todo']];
     return `<div class="turnbox">${steps(1)}
       ${G.settings.maxHoldings ? `<p class="hint">Puedes tener acciones de <b>${G.settings.maxHoldings} ${G.settings.maxHoldings === 1 ? 'empresa' : 'empresas'}</b> como máximo (ahora tienes ${p.shares.filter((q) => q > 0).length}). Vende todas las de una para cambiar.</p>` : ''}
       ${p.goal && isMine(p) ? `<div class="goalbox">🎯 <b>Tu objetivo secreto:</b> ${esc(p.goal.text)} <small>(+20 % al final)</small></div>` : ''}
@@ -1146,7 +1153,7 @@
         <div><span>Total</span><b>${fmt(p.cash + stockValue - (p.debt || 0))} €</b></div>
       </div>
       ${G.settings.loans ? loanBox(p) : ''}
-      <div class="stepbar"><span>Cantidad</span><div class="seg">${stepOpts.map(([v, l]) => `<button data-step="${v}" class="${String(step) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
+      <div class="stepbar"><span>Cantidad</span><div class="seg steps7">${stepOpts.map(([v, l]) => `<button data-step="${v}" class="${String(step) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
       G.companies.map((c, ci) => {
         const canBuy = E.maxBuy(G, p.id, ci);
         const buyQ = step === 'all' ? canBuy : Math.min(step, canBuy);
@@ -1155,10 +1162,10 @@
         <div class="row">
           <div class="dot" style="background:${c.color}"></div>
           <div class="nm">${esc(c.name)}<small>${fmt(c.price)} €/acción${p.shares[ci] ? ` · valor ${fmt(p.shares[ci] * c.price)} €` : ''}${E.canHold(G, p.id, ci) ? '' : ' · 🔒 límite de empresas'}</small></div>
-          <div class="own"><b>${p.shares[ci]}</b><small>tienes</small></div>
+          <div class="own"><b>${fmtK(p.shares[ci])}</b><small>tienes</small></div>
           <div class="qty">
-            <button class="sellb" data-s="${ci}" data-q="${sellQ}" ${sellQ ? '' : 'disabled'}>−${sellQ > 1 ? sellQ : ''}</button>
-            <button class="buyb" data-b="${ci}" data-q="${buyQ}" ${buyQ ? '' : 'disabled'}>+${buyQ > 1 ? buyQ : ''}</button>
+            <button class="sellb" data-s="${ci}" data-q="${sellQ}" ${sellQ ? '' : 'disabled'}>−${sellQ > 1 ? fmtK(sellQ, 1000) : ''}</button>
+            <button class="buyb" data-b="${ci}" data-q="${buyQ}" ${buyQ ? '' : 'disabled'}>+${buyQ > 1 ? fmtK(buyQ, 1000) : ''}</button>
           </div>
         </div>`;
       }).join('') +
@@ -1283,6 +1290,7 @@
     return { cols, rows: [...rows.values()].sort((a, b) => b.total - a.total) };
   }
   const signed = (v) => (v > 0 ? '+' : '−') + fmt(Math.abs(v));
+  const signedK = (v) => (v > 0 ? '+' : '−') + fmtK(Math.abs(v), 100000);
   function moneyBox(events, title) {
     const { cols, rows } = moneyRows(events);
     if (!rows.length) return '';
@@ -1292,8 +1300,8 @@
       <div class="cashbox-t">${title || (anyPos && !anyNeg ? '💰 Cobran' : anyNeg && !anyPos ? '💸 Pagan' : '💰 Cobros y pagos')}${!title && cols.length === 1 ? ' ' + head(cols[0]) : ''}</div>
       <div class="cbscroll"><table>${cols.length > 1 ? `<thead><tr><th></th>${cols.map((k) => `<th>${head(k)}</th>`).join('')}<th>Total</th></tr></thead>` : ''}
       <tbody>${rows.map((r) => `<tr><td class="pn">${esc(G.players[r.pid].name)}${r.notes.length ? `<small>${esc(r.notes.join(' · '))}</small>` : ''}</td>
-        ${cols.map((k) => r.text && r.text[k] && !r.cells[k] ? `<td class="down sur">${r.text[k]}</td>` : `<td class="${(r.cells[k] || 0) > 0 ? 'up' : (r.cells[k] || 0) < 0 ? 'down' : 'zero'}">${r.cells[k] ? signed(r.cells[k]) : '·'}</td>`).join('')}
-        ${cols.length > 1 ? `<td class="tot ${r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'zero'}">${r.total ? signed(r.total) : '0'}</td>` : ''}</tr>`).join('')}</tbody></table></div>${cols.length > 3 ? '<div class="cbhint">Desliza la tabla para ver todo ↔</div>' : ''}</div>`;
+        ${cols.map((k) => r.text && r.text[k] && !r.cells[k] ? `<td class="down sur">${r.text[k]}</td>` : `<td class="${(r.cells[k] || 0) > 0 ? 'up' : (r.cells[k] || 0) < 0 ? 'down' : 'zero'}">${r.cells[k] ? signedK(r.cells[k]) : '·'}</td>`).join('')}
+        ${cols.length > 1 ? `<td class="tot ${r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'zero'}">${r.total ? signedK(r.total) : '0'}</td>` : ''}</tr>`).join('')}</tbody></table></div>${cols.length > 3 ? '<div class="cbhint">Desliza la tabla para ver todo ↔</div>' : ''}</div>`;
   }
   // Ventana flotante con el dinero de la carta del turno (se cierra al tocarla o al pasar de turno).
   let popKey = null;
@@ -1420,6 +1428,7 @@
         <line x1="10" x2="${W - 10}" y1="${y(1000)}" y2="${y(1000)}" stroke="rgba(232,183,74,.4)" stroke-dasharray="4 4"/>${paths}</svg>
       <div class="legend">${G.companies.map((c) => `<span><i style="background:${c.color}"></i>${c.short} ${fmt(c.price)}</span>`).join('')}</div>
       ${wealthChart()}
+      ${statsSummaryHtml()}
       <button class="primary whats" id="share">Compartir por WhatsApp</button>
       <button class="secondary" id="copy">Copiar resumen</button>
       <button class="primary" id="again" ${ON && !ON.host ? 'hidden' : ''}>${ON ? 'Revancha con la misma sala' : 'Jugar otra vez'}</button>
@@ -1461,6 +1470,39 @@
     return `<h2 style="font-size:14px;color:var(--muted);margin:20px 0 8px">Evolución de la fortuna de cada jugador</h2>
       <svg class="chart" viewBox="0 0 ${W} ${H}">${ticks}<line x1="40" x2="${W - 4}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>${lines}</svg>
       <div class="legend">${G.players.map((p, pi) => `<span><i style="background:${PLAYER_COLORS[pi % PLAYER_COLORS.length]}"></i>${esc(p.name)} ${fmt(E.wealth(G, p))}</span>`).join('')}</div>`;
+  }
+  // Resumen estadístico: dividendos por acción y por jugador, cobros por techo y quién más ha pagado.
+  function statsSummaryHtml() {
+    const st = G.stats || {};
+    const chip = (ci) => chipSmall(+ci);
+    const name = (pid) => esc(G.players[+pid].name);
+    const top = (obj, n) => Object.entries(obj || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
+    const bar = (v, max) => `<span class="sbar"><i style="width:${Math.max(4, Math.round((v / max) * 100))}%"></i></span>`;
+    let html = '';
+    const div = st.div;
+    if (div && div.total > 0) {
+      const cos = top(div.byCo, 5); const mc = cos[0][1];
+      html += `<h3 class="sth">💰 Acciones que más dividendos han repartido</h3><div class="stlist">${cos.map(([ci, v]) =>
+        `<div>${chip(ci)}${bar(v, mc)}<b>${fmtK(v, 100000)} €</b></div>`).join('')}</div>`;
+      const pls = top(div.byPl, 6);
+      html += `<h3 class="sth">🤑 Quién más dividendos ha cobrado</h3><div class="stlist pl">${pls.map(([pid, v], i) =>
+        `<div><span class="nm">${['🥇', '🥈', '🥉'][i] || ''} ${name(pid)}</span><b>${fmtK(v, 100000)} €</b>
+          <small>${top(div.byPlCo[pid], 3).map(([ci, x]) => `${chip(ci)} ${fmtK(x, 100000)}`).join(' · ')}</small></div>`).join('')}</div>`;
+    }
+    const ceil = st.ceil;
+    if (ceil && ceil.total > 0) {
+      html += `<h3 class="sth">🚀 Cobros por pasar de 2.500</h3><div class="stlist pl">${top(ceil.byPl, 6).map(([pid, v]) =>
+        `<div><span class="nm">${name(pid)}</span><b>${fmtK(v, 100000)} €</b><small>${top(ceil.byPlCo[pid], 3).map(([ci, x]) => `${chip(ci)} ${fmtK(x, 100000)}`).join(' · ')}</small></div>`).join('')}</div>`;
+    }
+    const kinds = [['floor', '📉 suelo'], ['tax', '🏛 Hacienda'], ['interest', '🏦 intereses'], ['sue', '⚖️ demandas']];
+    const paid = {};
+    kinds.forEach(([k]) => Object.entries((st[k] || {}).byPl || {}).forEach(([pid, v]) => { paid[pid] = (paid[pid] || 0) + v; }));
+    const payers = top(paid, 6);
+    if (payers.length) {
+      html += `<h3 class="sth">💸 Quién más ha pagado</h3><div class="stlist pl">${payers.map(([pid, v]) =>
+        `<div><span class="nm">${name(pid)}</span><b class="down">${fmtK(v, 100000)} €</b><small>${kinds.filter(([k]) => ((st[k] || {}).byPl || {})[pid]).map(([k, l]) => `${l} ${fmtK(st[k].byPl[pid], 100000)}`).join(' · ')}</small></div>`).join('')}</div>`;
+    }
+    return html ? `<h2 style="font-size:14px;color:var(--muted);margin:20px 0 8px">📊 Resumen de la partida</h2><div class="statsum">${html}</div>` : '';
   }
   function dailyResultHtml() {
     const d = getDaily()[G.daily];

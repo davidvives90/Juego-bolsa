@@ -476,3 +476,19 @@ test('préstamos: pedir, intereses por ronda y devolver', () => {
   playAll(g2);
   for (const p of g2.players) assert.ok(p.debt >= 2000);
 });
+
+test('estadísticas de dividendos y pagos', () => {
+  const g = E.createGame({ roundLimit: 15, loans: true, attacks: true }, [{ name: 'X', isBot: true }, { name: 'Y', isBot: true, level: 'dificil' }, { name: 'Z', isBot: true }], 11, 0);
+  let div = 0, paid = 0;
+  const count = (evs) => (evs || []).forEach((e) => { if (e.type === 'dividend') div += e.amount; if (e.type === 'penalty') paid += e.amount; });
+  while (g.phase !== 'ended') {
+    if (g.phase === 'trade') { Bots.playTrades(g); E.startTurn(g); }
+    if (g.phase === 'card') { const r = E.playCard(g, E.pendingCard(g).choices ? Bots.choosePicks(g, g.current) : null); count(r.turnEvents); }
+    if (g.phase === 'played') { const r = E.endTurn(g, 0); count(r.roundEvents); }
+  }
+  assert.ok(g.stats.div && g.stats.div.total > 0);
+  assert.equal(g.stats.div.total, div);
+  const sumPl = Object.values(g.stats.div.byPl).reduce((a, b) => a + b, 0);
+  const sumCo = Object.values(g.stats.div.byCo).reduce((a, b) => a + b, 0);
+  assert.equal(sumPl, div); assert.equal(sumCo, div);
+});
